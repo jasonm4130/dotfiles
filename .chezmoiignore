@@ -75,3 +75,6 @@ archive/**
 {{- if not (and (stat $slBin) (stat $slToken)) }}
 Library/LaunchAgents/dev.jasonmatthew.ships-log-shipper.plist
 {{- end }}
+
+# Herdr app: generated per-mod type files (gpui-shell rewrites them)
+.config/herdr-app/mods/*/gpui-kit.d.ts
