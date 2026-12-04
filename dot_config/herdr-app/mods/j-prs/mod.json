@@ -1,0 +1,27 @@
+{
+  "place": "none",
+  "title": "Pull requests",
+  "overlay": {
+    "kind": "dialog",
+    "width": 460,
+    "height": 0.7
+  },
+  "palette": [
+    {
+      "title": "My pull requests",
+      "command": "mod.open",
+      "args": {
+        "name": "j-prs"
+      },
+      "words": "github pr ci checks"
+    },
+    {
+      "title": "Toggle pull requests in sidebar",
+      "command": "layout.toggle",
+      "args": {
+        "id": "prs"
+      },
+      "words": "github pr sidebar"
+    }
+  ]
+}

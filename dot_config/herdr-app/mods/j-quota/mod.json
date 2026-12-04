@@ -1,0 +1,6 @@
+{
+  "place": "none",
+  "title": "Allowance",
+  "overlay": { "kind": "dialog", "width": 340, "height": 300 },
+  "palette": [{ "title": "Allowance: Claude, Codex, Grok", "command": "mod.open", "args": { "name": "j-quota" }, "words": "quota usage limits reset" }]
+}
