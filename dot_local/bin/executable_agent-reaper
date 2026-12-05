@@ -9,6 +9,11 @@
 # test server for 14 days, and 3,971 hung `go list` processes from a mise
 # shim loop.
 #
+# The same shape is how an agent starts a dev server with `server &` and
+# curls it in its next call, so an orphan in a live session is only killed
+# when it is also burning CPU. A job meant to outlive its session must be
+# detached with setsid / start_new_session.
+#
 # Candidate: PPID 1, not its own process-group leader, and the group leader is
 # gone. A job deliberately detached with setsid or start_new_session leads its
 # own group, so it is never a candidate; interactive shells give every job its
@@ -18,12 +23,18 @@
 # CODEX_SESSION_ID in the environment, or a file or cwd under Claude's
 # /tmp/claude-<uid>/ folder. Apple binaries such as `yes` hide their
 # environment, hence the file check. Among marked groups:
-#   kill    a member holds a background task's output file that Claude has
-#           deleted (the task finished; this outlived it): that member
 #   kill    the agent session that started it has exited: the whole group
+#   kill    a member has burned >= 50% CPU for 10+ minutes and holds a tool
+#           call's output file that Claude has deleted (the call is over)
 #   notify  RUNAWAY_MIN or more processes in the group: a spawn loop
-#   notify  a member has burned >= 50% CPU for 10+ minutes
-#   leave   anything else, such as a dev server a live session started with `&`
+#   notify  a member has burned >= 50% CPU for 10+ minutes otherwise
+#   leave   anything else, such as an idle dev server in a live session
+#
+# A session counts as exited only on positive evidence: it is in no
+# liveness source, and any process outside the candidates carrying its id in
+# its environment proves it alive. Claude: a live pid in
+# ~/.claude/sessions/<pid>.json (an empty registry means unknown). Codex: a
+# `codex` process holding the session's rollout log open.
 #
 # Usage:
 #   agent-reaper                    act (kill, log, notify)
@@ -42,7 +53,7 @@ STATE_DIR="${AGENT_REAPER_STATE_DIR:-$HOME/.local/state/agent-reaper}"
 SESSIONS_DIR="${AGENT_REAPER_SESSIONS_DIR:-$HOME/.claude/sessions}"
 UID_NUM=$(id -u)
 CPU_PCT_MIN=50
-CPU_AGE_MIN=600
+CPU_AGE_MIN=${AGENT_REAPER_CPU_AGE_MIN:-600}
 # Group size that means a spawn loop, not a script's handful of jobs. Notify
 # only, so a false alarm costs one notification.
 RUNAWAY_MIN=20
@@ -58,8 +69,10 @@ classify() {
     {
       g = $2; n[g]++; comm[g] = $9; sid[g] = $5; alive[g] = $6
       if (!(g in order)) { order[g] = ++groups; byidx[groups] = g }
-      if ($8 == "deleted") { dels[g] = dels[g] $1 "\t" $9 "\n"; next }
-      if (($3 + 0 >= cpu_min) && ($4 + 0 >= age_min)) hot[g] = hot[g] $1 "\t" $9 "\t" $3 "\n"
+      if (($3 + 0 >= cpu_min) && ($4 + 0 >= age_min)) {
+        if ($8 == "deleted") dels[g] = dels[g] $1 "\t" $9 "\n"
+        else hot[g] = hot[g] $1 "\t" $9 "\t" $3 "\n"
+      }
     }
     END {
       for (i = 1; i <= groups; i++) {
@@ -72,7 +85,7 @@ classify() {
           m = split(dels[g], lines, "\n")
           for (j = 1; j < m; j++) {
             split(lines[j], f, "\t")
-            print "kill\t" f[1] "\t" f[2] "\tholds a finished task'"'"'s output file"
+            print "kill\t" f[1] "\t" f[2] "\tburning CPU after its tool call finished"
           }
         }
         if (n[g] >= runaway) {
@@ -99,29 +112,33 @@ etime_to_s() {  # [[dd-]hh:]mm:ss
   echo $(( 10#$d * 86400 + 10#$h * 3600 + 10#$m * 60 + 10#$s ))
 }
 
-# Claude: a live claude process registered the session in ~/.claude/sessions.
-# Codex: a live codex process holds the session's rollout log open.
+# 1 alive, 0 exited, - unknown. kind is claude or codex.
 session_alive() {
-  local sid=$1 f
+  local sid=$1 kind=$2 f registered=0
+  grep -qF -- "_SESSION_ID=$sid" <<<"$LIVE_ENVS" && { echo 1; return; }
+  if [[ $kind == codex ]]; then
+    grep -qF -- "$sid" <<<"$CODEX_OPEN_ROLLOUTS" && echo 1 || echo 0
+    return
+  fi
   for f in "$SESSIONS_DIR"/*.json; do
     [[ -f $f ]] || continue
+    registered=1
     grep -q "\"sessionId\":\"$sid\"" "$f" || continue
     kill -0 "$(basename "$f" .json)" 2>/dev/null && { echo 1; return; }
   done
-  grep -qF -- "$sid" <<<"$CODEX_OPEN_ROLLOUTS" && { echo 1; return; }
-  echo 0
+  [[ $registered == 1 ]] && echo 0 || echo -
 }
 
-# Prints "marker sid taskfd" for one process.
+# Prints "marker sid kind taskfd" for one process.
 inspect() {
-  local pid=$1 env paths p marker=0 sid="" taskfd=none
+  local pid=$1 env paths p marker=0 sid="" kind=claude taskfd=none
   env=$(ps eww -o command= -p "$pid" 2>/dev/null | tr ' ' '\n')
   paths=$(lsof -b -w -nP -p "$pid" -Fn 2>/dev/null | sed -n 's/^n//p')
   grep -qx 'CLAUDECODE=1' <<<"$env" && marker=1
   sid=$(sed -n 's/^CLAUDE_CODE_SESSION_ID=//p' <<<"$env" | head -1)
   if [[ -z $sid ]]; then
     sid=$(sed -n 's/^CODEX_SESSION_ID=//p' <<<"$env" | head -1)
-    [[ -n $sid ]] && marker=1
+    [[ -n $sid ]] && { marker=1; kind=codex; }
   fi
   while IFS= read -r p; do
     [[ $p == */tmp/claude-"$UID_NUM"/* ]] || continue
@@ -133,29 +150,47 @@ inspect() {
       if [[ -e $p ]]; then [[ $taskfd == none ]] && taskfd=live; else taskfd=deleted; fi
     fi
   done <<<"$paths"
-  echo "$marker ${sid:--} $taskfd"
+  echo "$marker ${sid:--} $kind $taskfd"
+}
+
+# Pids of claude processes and everything below them.
+claude_descendants() {
+  ps -U "$UID_NUM" -o pid=,ppid=,comm= | awk '
+    { par[$1] = $2; if ($3 ~ /(^|\/)claude$/) root[$1] = 1 }
+    END {
+      for (p in par) {
+        q = p
+        for (i = 0; i < 64 && q > 1; i++) { if (q in root) { print p; break } q = par[q] }
+      }
+    }'
 }
 
 snapshot() {
-  local cands pgid pid cpu etime comm k marker sid taskfd gmarker gsid alive
+  local cands pgid pid cpu etime comm k marker sid kind taskfd gmarker gsid gkind alive
   CODEX_OPEN_ROLLOUTS=$(lsof -b -w -nP -c codex -Fn 2>/dev/null | grep 'rollout-' || true)
   cands=$(ps -U "$UID_NUM" -o pid=,ppid=,pgid=,pcpu=,etime=,comm= |
     awk '$2 == 1 && $3 != $1' | sort -k3,3n -k1,1n)
   [[ -z $cands ]] && return
+  # Session ids in the environment of processes running under a live claude
+  # process. Detached helpers (a plugin's broker) inherit the id of the
+  # session that started them and outlive it, so they prove nothing.
+  LIVE_ENVS=$(ps -U "$UID_NUM" -ww -E -o pid=,command= 2>/dev/null |
+    awk 'NR == FNR { u[$1] = 1; next } ($1 in u)' <(claude_descendants) - |
+    grep -oE '(CLAUDE_CODE|CODEX)_SESSION_ID=[0-9a-zA-Z-]+' | sed 's/^CLAUDE_CODE_/_/; s/^CODEX_/_/' | sort -u)
   for pgid in $(awk '{print $3}' <<<"$cands" | uniq); do
     kill -0 "$pgid" 2>/dev/null && continue
-    gmarker=0; gsid=-; k=0
+    gmarker=0; gsid=-; gkind=claude; k=0
     local rows=()
     while read -r pid _ _ cpu etime comm; do
       k=$((k + 1)); taskfd=-
       if (( k <= INSPECT_MAX )); then
-        read -r marker sid taskfd <<<"$(inspect "$pid")"
+        read -r marker sid kind taskfd <<<"$(inspect "$pid")"
         [[ $marker == 1 ]] && gmarker=1
-        [[ $gsid == - && $sid != - ]] && gsid=$sid
+        [[ $gsid == - && $sid != - ]] && { gsid=$sid; gkind=$kind; }
       fi
       rows+=("$pid"$'\t'"$pgid"$'\t'"$cpu"$'\t'"$(etime_to_s "$etime")"$'\t'"$taskfd"$'\t'"$comm")
     done < <(awk -v g="$pgid" '$3 == g' <<<"$cands")
-    alive=-; [[ $gsid != - ]] && alive=$(session_alive "$gsid")
+    alive=-; [[ $gsid != - ]] && alive=$(session_alive "$gsid" "$gkind")
     for r in "${rows[@]}"; do
       IFS=$'\t' read -r pid pgid cpu etime taskfd comm <<<"$r"
       printf '%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\n' \

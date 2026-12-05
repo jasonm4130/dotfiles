@@ -4,9 +4,9 @@
  * leave alone: a dev server a live session started with `&`, a process with no
  * agent marker, and a group that only needs a notification.
  *
- * The classifier is tested on snapshot fixtures. One end-to-end test leaks a
- * real `sleep` the same way the Bash tool does and checks that --dry-run
- * finds it; --dry-run never signals anything.
+ * The classifier is tested on snapshot fixtures. One end-to-end test (macOS
+ * only) leaks a real `sleep` the same way the Bash tool does and checks that
+ * --dry-run finds it; --dry-run never signals anything.
  */
 
 import { test } from 'node:test';
@@ -35,7 +35,7 @@ function classify(t, rows) {
   return out ? out.split('\n').map((l) => l.split('\t').slice(0, 2).join(' ')) : [];
 }
 
-test('yes burners holding a deleted task file are killed though the session lives', (t) => {
+test('yes burners still running after their tool call are killed though the session lives', (t) => {
   const rows = [1, 2, 3].map((i) => ({ pid: 100 + i, cpu: 90, etime: 600000, taskfd: 'deleted', comm: 'yes' }));
   assert.deepEqual(classify(t, rows), ['kill 101', 'kill 102', 'kill 103']);
 });
@@ -45,6 +45,9 @@ test('an exited session gets its whole group killed', (t) => {
 });
 
 test('a dev server a live session started with & is left alone', (t) => {
+  // A foreground call's output file is deleted when the call returns, so an
+  // idle server looks just like a leak apart from its CPU.
+  assert.deepEqual(classify(t, [{ pid: 7, cpu: 3, etime: 5000, taskfd: 'deleted', comm: 'node' }]), []);
   assert.deepEqual(classify(t, [{ pid: 7, cpu: 3, etime: 5000, taskfd: 'none', comm: 'node' }]), []);
   assert.deepEqual(classify(t, [{ pid: 7, cpu: 3, etime: 5000, taskfd: 'live', comm: 'node' }]), []);
 });
@@ -55,6 +58,8 @@ test('no agent marker means no action, however bad it looks', (t) => {
 
 test('an unknown session is never treated as exited', (t) => {
   assert.deepEqual(classify(t, [{ pid: 7, sid: '-', alive: '-' }]), []);
+  // An empty session registry gives alive '-', not '0'.
+  assert.deepEqual(classify(t, [{ pid: 7, alive: '-', taskfd: 'deleted' }]), []);
 });
 
 test('a runaway group in a live session notifies once for the group', (t) => {
@@ -65,10 +70,12 @@ test('a runaway group in a live session notifies once for the group', (t) => {
 test('a CPU-burning orphan in a live session notifies, and only after 10 minutes', (t) => {
   assert.deepEqual(classify(t, [{ pid: 7, cpu: 95, etime: 601 }]), ['notify 7']);
   assert.deepEqual(classify(t, [{ pid: 7, cpu: 95, etime: 120 }]), []);
+  assert.deepEqual(classify(t, [{ pid: 7, cpu: 95, etime: 120, taskfd: 'deleted' }]), []);
 });
 
-test('end to end: a real leaked job holding a deleted task file is found', async (t) => {
+test('end to end: a real leaked job from an exited session is found', { skip: process.platform !== 'darwin' }, async (t) => {
   const uid = process.getuid();
+  mkdirSync(`/private/tmp/claude-${uid}`, { recursive: true });
   const base = mkdtempSync(path.join(`/private/tmp/claude-${uid}`, 'agent-reaper-test-'));
   const tasks = path.join(base, SID, 'tasks');
   mkdirSync(tasks, { recursive: true });
@@ -76,8 +83,8 @@ test('end to end: a real leaked job holding a deleted task file is found', async
   const sessions = path.join(base, 'sessions');
   mkdirSync(sessions);
   writeFileSync(out, '');
-  // The owning session is alive, as it was for the yes burners.
-  writeFileSync(path.join(sessions, `${process.pid}.json`), JSON.stringify({ pid: process.pid, sessionId: SID }));
+  // A registry with one live session that is not SID: SID has exited.
+  writeFileSync(path.join(sessions, `${process.pid}.json`), JSON.stringify({ pid: process.pid, sessionId: 'other' }));
 
   // Like the Bash tool: a shell leading its own group backgrounds a job and exits.
   const sh = spawn('/bin/sh', ['-c', `sleep 300 2>>'${out}' & echo $!`], { detached: true, stdio: ['ignore', 'pipe', 'ignore'] });
@@ -87,17 +94,18 @@ test('end to end: a real leaked job holding a deleted task file is found', async
     try { process.kill(Number(leaked)); } catch {}
     rmSync(base, { recursive: true, force: true });
   });
-  rmSync(out); // Claude cleaned up the finished task
+  rmSync(out); // Claude cleaned up the finished call
 
   const run = () => execFileSync(SCRIPT, ['--dry-run'], {
     encoding: 'utf8', env: { ...process.env, AGENT_REAPER_SESSIONS_DIR: sessions },
   });
   // launchd adopts the orphan asynchronously.
+  const group = `kill\tg${sh.pid}\t`;
   let found = '';
   for (let i = 0; i < 20 && !found; i++) {
-    found = run().split('\n').find((l) => l.startsWith(`kill\t${leaked}\t`)) ?? '';
+    found = run().split('\n').find((l) => l.startsWith(group)) ?? '';
     if (!found) await new Promise((r) => setTimeout(r, 100));
   }
-  assert.match(found, /holds a finished task's output file/);
+  assert.match(found, new RegExp(`owning session ${SID} exited`));
   process.kill(Number(leaked), 0); // --dry-run left it running
 });
