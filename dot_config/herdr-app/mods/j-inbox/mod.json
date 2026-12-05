@@ -1,0 +1,5 @@
+{
+  "place": "none",
+  "title": "Inbox",
+  "palette": [{ "title": "Inbox: show or hide", "command": "layout.toggle", "args": { "id": "inbox" }, "words": "inbox needs blocked reviews prs ci" }]
+}

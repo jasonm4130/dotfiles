@@ -282,30 +282,6 @@
               "content": {
                 "mod": "j-prs"
               }
-            },
-            {
-              "id": "system",
-              "type": "block",
-              "size": {
-                "px": 224
-              },
-              "border": {
-                "width": 1,
-                "color": "border"
-              },
-              "content": {
-                "mod": "j-stats"
-              }
-            },
-            {
-              "id": "quota",
-              "type": "block",
-              "size": {
-                "px": 136
-              },
-              "content": {
-                "mod": "j-quota"
-              }
             }
           ]
         },
@@ -464,6 +440,59 @@
             "px": 8
           },
           "children": []
+        }
+      ]
+    },
+    {
+      "id": "inbox",
+      "type": "column",
+      "size": {
+        "px": 320
+      },
+      "min": 260,
+      "border": {
+        "width": 1,
+        "color": "border"
+      },
+      "children": [
+        {
+          "id": "inbox-list",
+          "type": "block",
+          "size": {
+            "weight": 1
+          },
+          "min": 120,
+          "content": {
+            "mod": "j-inbox"
+          }
+        },
+        {
+          "id": "system",
+          "type": "block",
+          "size": {
+            "px": 224
+          },
+          "content": {
+            "mod": "j-stats"
+          },
+          "border": {
+            "width": 1,
+            "color": "border"
+          }
+        },
+        {
+          "id": "quota",
+          "type": "block",
+          "size": {
+            "px": 136
+          },
+          "content": {
+            "mod": "j-quota"
+          },
+          "border": {
+            "width": 1,
+            "color": "border"
+          }
         }
       ]
     }
