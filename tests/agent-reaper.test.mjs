@@ -52,8 +52,9 @@ test('a dev server a live session started with & is left alone', (t) => {
   assert.deepEqual(classify(t, [{ pid: 7, cpu: 3, etime: 5000, taskfd: 'live', comm: 'node' }]), []);
 });
 
-test('no agent marker means no action, however bad it looks', (t) => {
-  assert.deepEqual(classify(t, [{ pid: 7, marker: '0', alive: '0', taskfd: 'deleted', cpu: 99, etime: 9999 }]), []);
+test('no agent marker means no kill, only a CPU notification', (t) => {
+  assert.deepEqual(classify(t, [{ pid: 7, marker: '0', alive: '0', taskfd: 'deleted', cpu: 99, etime: 9999 }]), ['notify 7']);
+  assert.deepEqual(classify(t, [{ pid: 7, marker: '0', alive: '0', taskfd: 'deleted', cpu: 1, etime: 9999 }]), []);
 });
 
 test('an unknown session is never treated as exited', (t) => {
@@ -73,7 +74,9 @@ test('a CPU-burning orphan in a live session notifies, and only after 10 minutes
   assert.deepEqual(classify(t, [{ pid: 7, cpu: 95, etime: 120, taskfd: 'deleted' }]), []);
 });
 
-test('end to end: a real leaked job from an exited session is found', { skip: process.platform !== 'darwin' }, async (t) => {
+// A folder-name session id can be stale (a resumed session keeps the old
+// id's folders), so only an id from the environment can mark a session exited.
+test('end to end: a real leaked job from an exited session is found, a path-only id is not', { skip: process.platform !== 'darwin' }, async (t) => {
   const uid = process.getuid();
   mkdirSync(`/private/tmp/claude-${uid}`, { recursive: true });
   const base = mkdtempSync(path.join(`/private/tmp/claude-${uid}`, 'agent-reaper-test-'));
@@ -86,26 +89,32 @@ test('end to end: a real leaked job from an exited session is found', { skip: pr
   // A registry with one live session that is not SID: SID has exited.
   writeFileSync(path.join(sessions, `${process.pid}.json`), JSON.stringify({ pid: process.pid, sessionId: 'other' }));
 
-  // Like the Bash tool: a shell leading its own group backgrounds a job and exits.
-  const sh = spawn('/bin/sh', ['-c', `sleep 300 2>>'${out}' & echo $!`], { detached: true, stdio: ['ignore', 'pipe', 'ignore'] });
-  const leaked = (await new Promise((r) => sh.stdout.once('data', r))).toString().trim();
-  await new Promise((r) => sh.once('exit', r));
-  t.after(() => {
-    try { process.kill(Number(leaked)); } catch {}
-    rmSync(base, { recursive: true, force: true });
-  });
+  // Like the Bash tool: a shell leading its own group backgrounds a job and
+  // exits. node, not /bin/sleep: Apple binaries hide their environment.
+  const leak = async (env) => {
+    const job = `'${process.execPath}' -e 'setTimeout(() => {}, 300000)' 2>>'${out}' & echo $!`;
+    const sh = spawn('/bin/sh', ['-c', job], { detached: true, stdio: ['ignore', 'pipe', 'ignore'], env });
+    const pid = (await new Promise((r) => sh.stdout.once('data', r))).toString().trim();
+    await new Promise((r) => sh.once('exit', r));
+    t.after(() => { try { process.kill(Number(pid)); } catch {} });
+    return sh.pid;
+  };
+  t.after(() => rmSync(base, { recursive: true, force: true }));
+  const { CLAUDE_CODE_SESSION_ID, CLAUDECODE, ...clean } = process.env;
+  const withEnv = await leak({ ...clean, CLAUDECODE: '1', CLAUDE_CODE_SESSION_ID: SID });
+  const pathOnly = await leak(clean);
   rmSync(out); // Claude cleaned up the finished call
 
   const run = () => execFileSync(SCRIPT, ['--dry-run'], {
     encoding: 'utf8', env: { ...process.env, AGENT_REAPER_SESSIONS_DIR: sessions },
   });
   // launchd adopts the orphan asynchronously.
-  const group = `kill\tg${sh.pid}\t`;
-  let found = '';
-  for (let i = 0; i < 20 && !found; i++) {
-    found = run().split('\n').find((l) => l.startsWith(group)) ?? '';
-    if (!found) await new Promise((r) => setTimeout(r, 100));
+  let lines = [];
+  for (let i = 0; i < 20; i++) {
+    lines = run().split('\n');
+    if (lines.some((l) => l.startsWith(`kill\tg${withEnv}\t`))) break;
+    await new Promise((r) => setTimeout(r, 100));
   }
-  assert.match(found, new RegExp(`owning session ${SID} exited`));
-  process.kill(Number(leaked), 0); // --dry-run left it running
+  assert.match(lines.find((l) => l.startsWith(`kill\tg${withEnv}\t`)) ?? '', new RegExp(`owning session ${SID} exited`));
+  assert.equal(lines.find((l) => l.includes(`g${pathOnly}\t`)), undefined);
 });
