@@ -284,6 +284,20 @@
               }
             },
             {
+              "id": "system",
+              "type": "block",
+              "size": {
+                "px": 224
+              },
+              "border": {
+                "width": 1,
+                "color": "border"
+              },
+              "content": {
+                "mod": "j-stats"
+              }
+            },
+            {
               "id": "quota",
               "type": "block",
               "size": {
