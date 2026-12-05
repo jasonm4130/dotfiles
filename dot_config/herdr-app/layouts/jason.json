@@ -6,6 +6,7 @@
   "theme": "monokai-pro",
   "font": "MonaspiceXe Nerd Font",
   "font_size": 14,
+  "ui_font": "Monaspace Neon",
   "font_weight": 400,
   "font_weight_bold": 700,
   "terminal_line_height": 1.3,
