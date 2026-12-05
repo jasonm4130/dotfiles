@@ -89,6 +89,11 @@
             "type": "command",
             "command": "~/.local/bin/herdr-name",
             "timeout": 10
+          },
+          {
+            "type": "command",
+            "command": "~/.local/bin/claude-hc-resume",
+            "timeout": 5
           }
         ]
       }

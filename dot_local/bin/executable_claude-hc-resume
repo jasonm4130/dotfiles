@@ -1,0 +1,33 @@
+#!/bin/sh
+# Claude Code SessionStart hook: tell herdr-core how to resume this session.
+# herdr-core keeps terminals across a reboot or core restart; a program that
+# reports an OSC 7577 resume command is started again in place instead of a
+# bare shell. The report is tied to the claude process, so a normal /exit
+# clears it. Outside herdr-core (no OSC7577_TOKEN) this does nothing.
+set -eu
+
+[ -n "${OSC7577_TOKEN:-}" ] || exit 0
+command -v jq >/dev/null || exit 0
+
+input=$(cat)
+session=$(printf '%s' "$input" | jq -r '.session_id // empty')
+cwd=$(printf '%s' "$input" | jq -r '.cwd // empty')
+[ -n "$session" ] || exit 0
+
+# The report must name a long-lived process: walk up to the claude process.
+pid=$PPID
+while [ "$pid" -gt 1 ]; do
+    comm=$(ps -o comm= -p "$pid" 2>/dev/null) || exit 0
+    case "${comm##*/}" in claude) break ;; esac
+    pid=$(ps -o ppid= -p "$pid" | tr -d ' ')
+done
+[ "$pid" -gt 1 ] || exit 0
+
+tty=$(ps -o tty= -p "$pid" | tr -d ' ')
+case "$tty" in ''|'?'|'??') exit 0 ;; esac
+
+enc() { printf '%s' "$1" | base64 | tr -d '\r\n'; }
+body="pid=$pid:time=$(date +%s):argv=$(enc claude),$(enc --resume),$(enc "$session")"
+[ -z "$cwd" ] || body="$body:cwd=$(enc "$cwd")"
+mac=$(printf '%s:%s' "$body" "$OSC7577_TOKEN" | shasum -a 256)
+printf '\033]7577;%s:mac=%s\033\\' "$body" "${mac%% *}" > "/dev/$tty"
