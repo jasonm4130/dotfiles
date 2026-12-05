@@ -114,6 +114,17 @@
           }
         ]
       }
+    ],
+    "PreToolUse": [
+      {
+        "matcher": "Bash",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "~/.claude/hooks/block-jobs-p.sh"
+          }
+        ]
+      }
     ]
   },
   "statusLine": {
@@ -193,5 +204,6 @@
     "**/.venv/**",
     "**/target/**"
   ],
-  "autoMemoryEnabled": false
+  "autoMemoryEnabled": false,
+  "skipWorkflowUsageWarning": true
 }
