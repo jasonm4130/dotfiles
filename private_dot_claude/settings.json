@@ -121,7 +121,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "~/.claude/hooks/block-jobs-p.sh"
+            "command": "~/.local/bin/claude-block-jobs-p"
           }
         ]
       }
