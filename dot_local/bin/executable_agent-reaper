@@ -27,14 +27,18 @@
 #   kill    a member has burned >= 50% CPU for 10+ minutes and holds a tool
 #           call's output file that Claude has deleted (the call is over)
 #   notify  RUNAWAY_MIN or more processes in the group: a spawn loop
-#   notify  a member has burned >= 50% CPU for 10+ minutes otherwise
+#   notify  a member has burned >= 50% CPU for 10+ minutes otherwise, marked
+#           or not (`yes >/dev/null 2>&1 &` leaves no marker)
 #   leave   anything else, such as an idle dev server in a live session
 #
-# A session counts as exited only on positive evidence: it is in no
-# liveness source, and any process outside the candidates carrying its id in
-# its environment proves it alive. Claude: a live pid in
+# A session counts as exited only on positive evidence, and only for an id
+# read from the environment. An id read from a /tmp/claude-<uid>/ path can be
+# stale (a resumed session keeps the old id's folders), so it is unknown.
+# A process under a live claude carrying the id in its environment proves it
+# alive. Claude: a live pid in
 # ~/.claude/sessions/<pid>.json (an empty registry means unknown). Codex: a
-# `codex` process holding the session's rollout log open.
+# `codex` process holding the session's rollout log open (unknown when codex
+# runs but lsof shows no rollout).
 #
 # Usage:
 #   agent-reaper                    act (kill, log, notify)
@@ -65,7 +69,11 @@ INSPECT_MAX=20
 classify() {
   awk -F'\t' -v cpu_min="$CPU_PCT_MIN" -v age_min="$CPU_AGE_MIN" -v runaway="$RUNAWAY_MIN" '
     NF < 9 { next }
-    $7 != "1" { next }
+    $7 != "1" {
+      if (($3 + 0 >= cpu_min) && ($4 + 0 >= age_min))
+        print "notify\t" $1 "\t" $9 "\tunmarked orphan at " $3 "% CPU"
+      next
+    }
     {
       g = $2; n[g]++; comm[g] = $9; sid[g] = $5; alive[g] = $6
       if (!(g in order)) { order[g] = ++groups; byidx[groups] = g }
@@ -117,7 +125,9 @@ session_alive() {
   local sid=$1 kind=$2 f registered=0
   grep -qF -- "_SESSION_ID=$sid" <<<"$LIVE_ENVS" && { echo 1; return; }
   if [[ $kind == codex ]]; then
-    grep -qF -- "$sid" <<<"$CODEX_OPEN_ROLLOUTS" && echo 1 || echo 0
+    if grep -qF -- "$sid" <<<"$CODEX_OPEN_ROLLOUTS"; then echo 1
+    elif [[ -z $CODEX_OPEN_ROLLOUTS ]] && pgrep -x codex >/dev/null; then echo -
+    else echo 0; fi
     return
   fi
   for f in "$SESSIONS_DIR"/*.json; do
@@ -129,7 +139,8 @@ session_alive() {
   [[ $registered == 1 ]] && echo 0 || echo -
 }
 
-# Prints "marker sid kind taskfd" for one process.
+# Prints "marker sid kind taskfd" for one process. kind is claude, codex, or
+# path when the id came only from a folder name.
 inspect() {
   local pid=$1 env paths p marker=0 sid="" kind=claude taskfd=none
   env=$(ps eww -o command= -p "$pid" 2>/dev/null | tr ' ' '\n')
@@ -144,7 +155,7 @@ inspect() {
     [[ $p == */tmp/claude-"$UID_NUM"/* ]] || continue
     marker=1
     if [[ -z $sid && $p =~ /claude-$UID_NUM/[^/]+/([0-9a-f-]{36})/ ]]; then
-      sid=${BASH_REMATCH[1]}
+      sid=${BASH_REMATCH[1]}; kind=path
     fi
     if [[ $p == */tasks/*.output ]]; then
       if [[ -e $p ]]; then [[ $taskfd == none ]] && taskfd=live; else taskfd=deleted; fi
@@ -186,11 +197,14 @@ snapshot() {
       if (( k <= INSPECT_MAX )); then
         read -r marker sid kind taskfd <<<"$(inspect "$pid")"
         [[ $marker == 1 ]] && gmarker=1
-        [[ $gsid == - && $sid != - ]] && { gsid=$sid; gkind=$kind; }
+        # An environment id beats a folder-name id.
+        if [[ $sid != - ]] && [[ $gsid == - || ($gkind == path && $kind != path) ]]; then
+          gsid=$sid; gkind=$kind
+        fi
       fi
       rows+=("$pid"$'\t'"$pgid"$'\t'"$cpu"$'\t'"$(etime_to_s "$etime")"$'\t'"$taskfd"$'\t'"$comm")
     done < <(awk -v g="$pgid" '$3 == g' <<<"$cands")
-    alive=-; [[ $gsid != - ]] && alive=$(session_alive "$gsid" "$gkind")
+    alive=-; [[ $gsid != - && $gkind != path ]] && alive=$(session_alive "$gsid" "$gkind")
     for r in "${rows[@]}"; do
       IFS=$'\t' read -r pid pgid cpu etime taskfd comm <<<"$r"
       printf '%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\n' \
