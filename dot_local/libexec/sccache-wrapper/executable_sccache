@@ -1,0 +1,33 @@
+#!/bin/bash
+# Cargo's rustc-wrapper for this Mac (set in ~/.cargo/config.toml): caches
+# compiled crates in sccache so parallel worktrees of one repo share them.
+#
+# The file is named `sccache` on purpose: the cc crate reuses RUSTC_WRAPPER for
+# C compiles only when its file name is sccache. It lives outside PATH so it
+# never shadows the real binary.
+#
+# It must never break a build: with no usable sccache it runs the compiler
+# directly.
+#
+#   SCCACHE_BASEDIRS  cargo runs rustc from the workspace root, so $PWD is the
+#                     checkout's root; stripping it lets two worktrees of one
+#                     repo share cache entries (98% vs 89% hits on a second worktree, 2026-12-06).
+#   VERBATIM_ENV_DEPS crates that bake env!("CARGO_MANIFEST_DIR") into output
+#                     stay per-checkout, so no binary carries another
+#                     worktree's path.
+#   ALLOW_INCREMENTAL sccache errors on CARGO_INCREMENTAL=1 without it; with it,
+#                     incremental crates just go uncached.
+
+real=""
+for b in "$HOME"/.local/share/mise/installs/sccache/*/sccache-*/sccache; do
+  [ -x "$b" ] && real=$b
+done
+if [ -z "$real" ]; then
+  exec "$@"
+fi
+
+export SCCACHE_BASEDIRS="${SCCACHE_BASEDIRS-$PWD}"
+export SCCACHE_BASEDIRS_VERBATIM_ENV_DEPS="${SCCACHE_BASEDIRS_VERBATIM_ENV_DEPS-CARGO_MANIFEST_DIR,CARGO_MANIFEST_PATH}"
+export SCCACHE_ALLOW_INCREMENTAL="${SCCACHE_ALLOW_INCREMENTAL-1}"
+export SCCACHE_CACHE_SIZE="${SCCACHE_CACHE_SIZE-30G}"
+exec "$real" "$@"

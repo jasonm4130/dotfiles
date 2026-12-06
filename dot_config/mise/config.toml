@@ -4,6 +4,9 @@ pnpm   = "latest"
 python = "3.13"
 rust   = "1.95.0"   # global pin so the rust-analyzer shim resolves outside rust-pinned repos (LSP audit 2026-07-09)
 yarn   = "latest"
+# Cargo's rustc wrapper (~/.local/libexec/sccache-wrapper/sccache) finds it under
+# mise's installs dir; without it the wrapper runs rustc uncached.
+sccache = "0.21.0"
 
 # LSP server for Claude Code's pyright-lsp plugin (mise shims it onto PATH).
 # NOTE: typescript-language-server + typescript are deliberately NOT mise-managed:

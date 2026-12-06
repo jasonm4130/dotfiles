@@ -1,3 +1,9 @@
 # No machine-wide [build] target-dir: each project and worktree builds into its
 # own target/. A shared dir let parallel worktrees overwrite each other's
 # binaries and saved little; transcoder's docs/agent-notes.md has the numbers.
+
+# Every rustc call goes through sccache, so worktrees of one repo share compiled
+# crates (98% hits on a second worktree of a Rust workspace, 2026-12-06). The wrapper
+# runs rustc directly when sccache is not installed; see the script's header.
+[build]
+rustc-wrapper = "{{ .chezmoi.homeDir }}/.local/libexec/sccache-wrapper/sccache"
