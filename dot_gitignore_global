@@ -11,3 +11,6 @@ graphify-out/
 # Per-machine agent instructions (import ~/Code/.map/<repo>/memory.md)
 CLAUDE.local.md
 AGENTS.local.md
+
+# direnv local environment files (may hold per-machine paths or 1Password refs)
+.envrc
