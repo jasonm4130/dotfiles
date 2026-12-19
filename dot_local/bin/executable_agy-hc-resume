@@ -1,0 +1,43 @@
+#!/bin/sh
+# Antigravity CLI SessionStart/PreInvocation hook: tell herdr-core how to
+# resume this conversation. herdr-core keeps terminals across a reboot or core
+# restart; a program that reports an OSC 7577 resume command is started again
+# in place instead of a bare shell. The report is tied to the agy process, so a
+# normal /exit clears it. Outside herdr-core (no OSC7577_TOKEN) this is a no-op.
+set -eu
+
+trap 'printf "{}\n"' EXIT
+
+[ -n "${OSC7577_TOKEN:-}" ] || exit 0
+command -v jq >/dev/null || exit 0
+
+input=$(cat)
+conversation=$(printf '%s' "$input" | jq -r '.conversationId // empty')
+cwd=$(printf '%s' "$input" | jq -r '.cwd // empty')
+case "$conversation" in ''|*[!A-Za-z0-9._-]*) exit 0 ;; esac
+
+# The report must name a long-lived process: walk up to the agy process.
+pid=$PPID
+while [ "$pid" -gt 1 ]; do
+    comm=$(ps -o comm= -p "$pid" 2>/dev/null) || exit 0
+    case "${comm##*/}" in agy) break ;; esac
+    pid=$(ps -o ppid= -p "$pid" | tr -d ' ')
+done
+[ "$pid" -gt 1 ] || exit 0
+
+tty=$(ps -o tty= -p "$pid" | tr -d ' ')
+case "$tty" in ''|'?'|'??') exit 0 ;; esac
+
+# PreInvocation fires every turn; emit once per (agy process, conversation).
+cache_dir="${XDG_CACHE_HOME:-$HOME/.cache}/agy-hc-resume"
+marker="$cache_dir/${pid}-${conversation}"
+[ ! -e "$marker" ] || exit 0
+
+enc() { printf '%s' "$1" | base64 | tr -d '\r\n'; }
+body="pid=$pid:time=$(date +%s):argv=$(enc agy),$(enc --conversation),$(enc "$conversation")"
+[ -z "$cwd" ] || body="$body:cwd=$(enc "$cwd")"
+mac=$(printf '%s:%s' "$body" "$OSC7577_TOKEN" | shasum -a 256)
+printf '\033]7577;%s:mac=%s\033\\' "$body" "${mac%% *}" > "/dev/$tty"
+
+mkdir -p "$cache_dir"
+: > "$marker"

@@ -1,0 +1,18 @@
+{
+  "hc-resume": {
+    "SessionStart": [
+      {
+        "type": "command",
+        "command": "{{ .chezmoi.homeDir }}/.local/bin/agy-hc-resume",
+        "timeout": 5
+      }
+    ],
+    "PreInvocation": [
+      {
+        "type": "command",
+        "command": "{{ .chezmoi.homeDir }}/.local/bin/agy-hc-resume",
+        "timeout": 5
+      }
+    ]
+  }
+}
