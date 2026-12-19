@@ -1,21 +1,21 @@
-# Homebrew
-eval "$(/opt/homebrew/bin/brew shellenv)"
+# Homebrew (static Apple Silicon shellenv — avoids forking `brew` on every login shell)
+export HOMEBREW_PREFIX="/opt/homebrew"
+export HOMEBREW_CELLAR="/opt/homebrew/Cellar"
+export HOMEBREW_REPOSITORY="/opt/homebrew"
+export INFOPATH="/opt/homebrew/share/info:${INFOPATH:-}"
+typeset -U path fpath
+fpath=("/opt/homebrew/share/zsh/site-functions" $fpath)
+export FPATH
 
-# mise shims for GUI-launched processes (Zed MCP servers etc.)
-eval "$(mise activate zsh --shims)"
-
-# Google Cloud SDK — use mise-managed Python
-export CLOUDSDK_PYTHON="$(mise which python 2>/dev/null || echo /usr/bin/python3)"
-
-# MCP secrets via 1Password. Login shell, so GUI apps launched FROM A TERMINAL
-# inherit these; an app started from the Dock or Finder never sources this file
-# and sees none of them — use `op run` in that app's own config instead.
-# Shared with .zshrc; the sentinel inside keeps it to one inject per tab.
-[ -r "$HOME/.config/op/load-env.zsh" ] && source "$HOME/.config/op/load-env.zsh"
-
-# >>> Codex installer >>>
-export PATH="$HOME/.local/bin:$PATH"
-# <<< Codex installer <<<
-
-# Added by Kiri: its docker and kiri commands (kiri setup --uninstall removes this)
-case ":$PATH:" in *":$HOME/.kiri/bin:"*) ;; *) export PATH="$PATH:$HOME/.kiri/bin" ;; esac
+# Restore PATH order after macOS /etc/zprofile's path_helper runs:
+# ~/.local/bin (shims such as brew) -> mise shims -> Homebrew -> system -> Kiri.
+# Replaces `eval "$(mise activate zsh --shims)"` (its only output is the shims PATH).
+path=(
+  "$HOME/.local/bin"
+  "$HOME/.local/share/mise/shims"
+  "/opt/homebrew/bin"
+  "/opt/homebrew/sbin"
+  $path
+  "$HOME/.kiri/bin"
+)
+export PATH

@@ -1,12 +1,11 @@
-# Loads 1Password-backed env vars. Sourced by BOTH ~/.zprofile (login) and
-# ~/.zshrc (interactive) — a normal terminal tab is login+interactive and runs
-# the pair, so this lives in one file with a once-per-process guard rather than
-# being copied into both. Two copies is how the dead `||` below went unnoticed.
+# Loads 1Password-backed env vars on demand (via `op-env-load` / `op-env-reload`
+# in ~/.zshrc). No longer sourced automatically at shell startup because each
+# `op-agent inject` round-trip costs ~1.2s per shell; the once-per-process guard
+# below still prevents duplicate calls if sourced twice in one shell.
 #
 # Secrets come from the Agents vault through `op-agent` (the 1Password service
-# account "agents", token in the login Keychain), so a new shell resolves them
-# with no Touch ID prompt. There is no local cache: each shell asks 1Password
-# once (~0.5-1s). Items outside the Agents vault cannot go in env.tmpl.
+# account "agents", token in the login Keychain), so resolving them needs no
+# Touch ID prompt. Items outside the Agents vault cannot go in env.tmpl.
 
 # Recovery hatch, defined before the guard so it exists even on the early return.
 # The guard below is on *attempted*, which means a shell that started while
