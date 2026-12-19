@@ -1,0 +1,16 @@
+{
+  "place": "none",
+  "title": "Brisbane Horizon",
+  "palette": [
+    {
+      "title": "Horizon: Cycle sky mood",
+      "command": "j-horizon.cycle",
+      "words": "brisbane sky sea horizon mood preview"
+    },
+    {
+      "title": "Horizon: Live Brisbane sky",
+      "command": "j-horizon.live",
+      "words": "brisbane sky sea horizon live"
+    }
+  ]
+}

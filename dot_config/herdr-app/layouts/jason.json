@@ -77,7 +77,7 @@
             },
             "padding": 0
           },
-          "herd": {
+          "horizon": {
             "border": {
               "width": 1,
               "color": "border"
@@ -489,17 +489,17 @@
       },
       "children": [
         {
-          "id": "herd",
+          "id": "horizon",
           "type": "block",
           "size": {
-            "px": 124
+            "px": 128
           },
           "min": 96,
-          "max": 168,
+          "max": 180,
           "background": "surface",
           "radius": 11,
           "content": {
-            "mod": "j-herd"
+            "mod": "j-horizon"
           }
         },
         {
