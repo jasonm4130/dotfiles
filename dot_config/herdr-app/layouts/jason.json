@@ -76,6 +76,30 @@
               "outside": "chrome"
             },
             "padding": 0
+          },
+          "herd": {
+            "border": {
+              "width": 1,
+              "color": "border"
+            }
+          },
+          "radar": {
+            "border": {
+              "width": 1,
+              "color": "border"
+            }
+          },
+          "system": {
+            "border": {
+              "width": 1,
+              "color": "border"
+            }
+          },
+          "quota": {
+            "border": {
+              "width": 1,
+              "color": "border"
+            }
           }
         },
         "quiet": {
@@ -447,51 +471,74 @@
       "id": "inbox",
       "type": "column",
       "size": {
-        "px": 320
+        "px": 328
       },
-      "min": 260,
-      "border": {
+      "min": 272,
+      "max": 440,
+      "background": "chrome",
+      "padding": [
+        8,
+        8
+      ],
+      "gap": 8,
+      "divider": {
         "width": 1,
-        "color": "border"
+        "color": "#00000000",
+        "hover": "accent",
+        "active": "accent"
       },
       "children": [
         {
-          "id": "inbox-list",
+          "id": "herd",
+          "type": "block",
+          "size": {
+            "px": 124
+          },
+          "min": 96,
+          "max": 168,
+          "background": "surface",
+          "radius": 11,
+          "content": {
+            "mod": "j-herd"
+          }
+        },
+        {
+          "id": "radar",
           "type": "block",
           "size": {
             "weight": 1
           },
-          "min": 120,
+          "min": 180,
+          "background": "surface",
+          "radius": 11,
           "content": {
-            "mod": "j-inbox"
+            "mod": "j-radar"
           }
         },
         {
           "id": "system",
           "type": "block",
           "size": {
-            "px": 224
+            "px": 212
           },
+          "min": 170,
+          "background": "surface",
+          "radius": 11,
           "content": {
             "mod": "j-stats"
-          },
-          "border": {
-            "width": 1,
-            "color": "border"
           }
         },
         {
           "id": "quota",
           "type": "block",
           "size": {
-            "px": 136
+            "px": 232
           },
+          "min": 148,
+          "background": "surface",
+          "radius": 11,
           "content": {
             "mod": "j-quota"
-          },
-          "border": {
-            "width": 1,
-            "color": "border"
           }
         }
       ]

@@ -1,0 +1,12 @@
+{
+  "place": "none",
+  "title": "The Herd",
+  "palette": [
+    {
+      "title": "Toggle right rail",
+      "command": "layout.toggle",
+      "args": { "id": "inbox" },
+      "words": "herd radar rail sidebar"
+    }
+  ]
+}
