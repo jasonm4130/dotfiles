@@ -37,4 +37,4 @@ export KUBECONFIG="$HOME/.kube/dells.yaml"
 # unquoted `--include=*.go` aborts the whole command under NOMATCH. Together
 # ~100+ failed tool calls a month in the session-retro log. Interactive shells
 # keep both options.
-[[ -n "$CLAUDECODE" ]] && { setopt no_equals; unsetopt nomatch; }
+[[ -n "$CLAUDECODE$ANTIGRAVITY_AGENT" ]] && { setopt no_equals; unsetopt nomatch; }
