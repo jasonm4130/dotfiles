@@ -1,0 +1,21 @@
+{
+  "place": "none",
+  "title": "Radar",
+  "palette": [
+    {
+      "title": "Radar: Context",
+      "command": "j-radar.radar",
+      "words": "git branch worktree memory pr"
+    },
+    {
+      "title": "Radar: Today's Ship Log",
+      "command": "j-radar.today",
+      "words": "commits shipped log daylight"
+    },
+    {
+      "title": "Radar: Agent Seismograph",
+      "command": "j-radar.pulse",
+      "words": "timeline pulse agents history"
+    }
+  ]
+}

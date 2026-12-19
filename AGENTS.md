@@ -9,7 +9,7 @@ chezmoi source for Jason's Mac: shell, git, brew, mise, macOS defaults, launchd 
 
 ## Where and how to edit
 
-- The live source is `~/.local/share/chezmoi`. `~/Code/dotfiles` is a second clone of the same repo; don't edit both. Make changes in a worktree under `.claude/worktrees/` (gitignored, and chezmoi skips dot-directories in the source).
+- The live source is `~/.local/share/chezmoi` (symlinked at `~/Code/dotfiles`). Make changes in a worktree at `~/Code/.worktrees/dotfiles/<branch>` so chezmoi never sees worktree checkouts and every agent/tool shares one location.
 - Preview with `chezmoi diff --source <worktree> <target>`. After the merge, `chezmoi apply <target>` for the targets you changed. Read `chezmoi status` before any full `chezmoi apply`: unrelated drift may be waiting, and apply overwrites it.
 - When a live file was changed on purpose, bring it back into the source: `chezmoi re-add <target>` for a plain file, or edit the `.tmpl` by hand. `chezmoi-drift` walks each drifted file and offers re-add, apply or skip. Apps that rewrite their own config (`~/.codex/config.toml`, herdr) drift this way.
 - Run scripts are `run_onchange_after_NN-<name>.sh[.tmpl]`; take the next free number. They must be idempotent and must skip with a message, not fail, when a prerequisite is missing (1Password, a cloned repo, a binary), so a fresh machine's apply keeps going.

@@ -45,6 +45,9 @@ enabled = false                        # the tab-title hook already plays the fa
 [session]
 resume_agents_on_restore = true
 
+[worktrees]
+directory = "~/Code/.worktrees"
+
 # prefix+alt+j: the Nightwatch journal in a popup
 [[keys.command]]
 key = "prefix+alt+j"
