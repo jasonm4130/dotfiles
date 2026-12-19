@@ -7,7 +7,7 @@ A repo's own AGENTS.md wins where it conflicts with this file, except for the co
 - When a check ran, quote its result line. Run a thing once before calling it working; say so when no check could run.
 - Put a warning, risk or cost in the first line of a reply. Prose by default, no trailing recap.
 - Git: stage explicit paths, never `commit -a`. Merge PRs with `gh pr merge --merge`; never `--admin` past failing checks.
-- Make changes in a git worktree under ~/Code/.worktrees/<repo>/<branch>, not the main checkout: Jason and other sessions commit there at the same time. Remove the worktree once its branch has merged.
+- Make changes in a git worktree under ~/Code/.worktrees/<repo>/<branch>, not the main checkout: Jason and other sessions commit there at the same time. Once its branch has merged, remove the worktree and fast-forward the local main checkout (`git pull --ff-only`, if clean) so it stays up to date with origin.
 - Run anything that waits more than about a minute (CI watches, deploys, playbooks, builds, poll loops) in the background, so it never blocks the chat; pick up its result when it finishes.
 - Python uses uv; JS/TS uses pnpm; GitHub goes through `gh`.
 - Runtimes come from mise: respect a repo's `mise.toml`, `.tool-versions`, `.nvmrc` or `engines`, and use `mise use` or `mise exec`, not brew, nvm or global installs. Global npm tools exist per Node version, so one installed under one version is missing under another; run `mise reshim` after installing.
