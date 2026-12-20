@@ -1,0 +1,50 @@
+#!/bin/sh
+# Antigravity CLI PreToolUse hook for run_command.
+#
+# Rule 1 (sandboxed or unsandboxed): deny command-substitution heredocs such as
+# `$(cat <<'EOF' ...)` or backtick `cat <<EOF`. That construct disables agy's
+# prefix-matching (so allow rules like `command(gh)` and `command(git)` do not
+# match) and frequently expands into a multi-screen permission card.
+#
+# Rule 2 (unsandboxed only — labelled stop-gap for agy CLI v1.6.1): estimate
+# wrapped terminal rows at 100 columns and deny commands exceeding 14 rows
+# (36-row pane minus ~14 rows of permission-card chrome). Remove Rule 2 once
+# agy CLI caps or scrolls tall permission prompt cards natively.
+#
+# Fails open returning `{}` if jq is missing or stdin is not valid JSON.
+set -eu
+
+command -v jq >/dev/null 2>&1 || {
+  printf '{}\n'
+  exit 0
+}
+
+out=$(jq -c '
+  (.toolCall.args // {}) as $a
+  | (($a.CommandLine // "") | gsub("\r"; "")) as $cmd
+  | ($a.BypassSandbox == true or $a.BypassSandbox == "true") as $bypass
+  | if ($cmd | test("(\\$\\(|`)\\s*(?:(?:/usr)?/bin/)?cat(?:\\s+[^\\n]*)?<<")) then
+      {
+        decision: "deny",
+        reason: "Blocked: $(cat <<EOF) disables agy prefix-matching (breaking allow rules like command(gh) and command(git)) and overflows the terminal permission prompt. Write the text to a file with write_file (e.g. in your scratch directory) and pass --body-file <file> (for gh) or -F <file> (for git commit/tag)."
+      }
+    elif $bypass then
+      ($cmd | split("\n") | map(((length | if . == 0 then 1 else . end) + 99) / 100 | floor) | add // 0) as $rows
+      | if $rows > 14 then
+          {
+            decision: "deny",
+            reason: ("Blocked: this unsandboxed command wraps to ~" + ($rows | tostring) + " terminal rows (limit: 14), which pushes agy permission prompt options off-screen in a 36-row pane. Write long bodies, payloads, or scripts to a file with write_file (e.g. scratch/) and pass --body-file, -F, @file, or execute the script file.")
+          }
+        else
+          {}
+        end
+    else
+      {}
+    end
+' 2>/dev/null) || out='{}'
+
+if [ -z "$out" ]; then
+  out='{}'
+fi
+
+printf '%s\n' "$out"

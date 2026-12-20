@@ -14,5 +14,19 @@
         "timeout": 5
       }
     ]
+  },
+  "guard-command": {
+    "PreToolUse": [
+      {
+        "matcher": "run_command",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "{{ .chezmoi.homeDir }}/.local/bin/agy-guard-command",
+            "timeout": 5
+          }
+        ]
+      }
+    ]
   }
 }

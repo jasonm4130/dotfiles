@@ -8,6 +8,7 @@ import path from 'node:path';
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const ROOT = path.join(__dirname, '..');
 const HOOK_PATH = path.join(ROOT, 'dot_local', 'bin', 'executable_agy-hc-resume');
+const GUARD_PATH = path.join(ROOT, 'dot_local', 'bin', 'executable_agy-guard-command');
 const HOOKS_TMPL_PATH = path.join(ROOT, 'dot_gemini', 'config', 'hooks.json.tmpl');
 const ZSHENV_PATH = path.join(ROOT, 'dot_zshenv');
 
@@ -37,7 +38,7 @@ test('agy-hc-resume returns {} when conversationId is missing or unsafe', () => 
   }
 });
 
-test('dot_gemini/config/hooks.json.tmpl renders valid JSON wiring agy-hc-resume', () => {
+test('dot_gemini/config/hooks.json.tmpl renders valid JSON wiring agy-hc-resume and agy-guard-command', () => {
   const tmpl = readFileSync(HOOKS_TMPL_PATH, 'utf8');
   const res = spawnSync('chezmoi', ['execute-template', `--source=${ROOT}`], {
     input: tmpl,
@@ -50,6 +51,75 @@ test('dot_gemini/config/hooks.json.tmpl renders valid JSON wiring agy-hc-resume'
     assert.ok(Array.isArray(handlers) && handlers.length === 1, `missing ${event} handler`);
     assert.ok(handlers[0].command.endsWith('/.local/bin/agy-hc-resume'));
   }
+  const guardGroups = parsed['guard-command']?.PreToolUse;
+  assert.ok(Array.isArray(guardGroups) && guardGroups.length === 1, 'missing guard-command PreToolUse group');
+  assert.equal(guardGroups[0].matcher, 'run_command');
+  assert.ok(Array.isArray(guardGroups[0].hooks) && guardGroups[0].hooks.length === 1);
+  assert.ok(guardGroups[0].hooks[0].command.endsWith('/.local/bin/agy-guard-command'));
+});
+
+function runGuard(input) {
+  const res = spawnSync('sh', [GUARD_PATH], {
+    input: typeof input === 'string' ? input : JSON.stringify(input),
+    encoding: 'utf8',
+    env: { PATH: process.env.PATH, HOME: process.env.HOME },
+  });
+  assert.equal(res.status, 0, res.stderr || res.error?.message);
+  return JSON.parse(res.stdout);
+}
+
+test('agy-guard-command denies $(cat <<EOF) heredoc substitution when sandboxed or unsandboxed', () => {
+  const cmd = "gh pr create --body \"$(cat <<'EOF'\nline1\nEOF\n)\"";
+  for (const BypassSandbox of [true, false]) {
+    const out = runGuard({ toolCall: { name: 'run_command', args: { CommandLine: cmd, BypassSandbox } } });
+    assert.equal(out.decision, 'deny');
+    assert.match(out.reason, /--body-file/);
+  }
+});
+
+test('agy-guard-command denies backtick cat <<EOF substitution', () => {
+  const cmd = 'gh pr create --body "`cat <<EOF\nline1\nEOF\n`"';
+  const out = runGuard({ toolCall: { name: 'run_command', args: { CommandLine: cmd, BypassSandbox: false } } });
+  assert.equal(out.decision, 'deny');
+  assert.match(out.reason, /--body-file/);
+});
+
+test('agy-guard-command denies tall unsandboxed commands (many lines or one long wrapped line)', () => {
+  const manyLines = Array.from({ length: 16 }, (_, i) => `echo line-${i}`).join('\n');
+  const outLines = runGuard({
+    toolCall: { name: 'run_command', args: { CommandLine: manyLines, BypassSandbox: true } },
+  });
+  assert.equal(outLines.decision, 'deny');
+  assert.match(outLines.reason, /16 terminal rows/);
+  assert.match(outLines.reason, /write_file/);
+
+  const longLine = `echo ${'a'.repeat(1495)}`;
+  const outWrap = runGuard({
+    toolCall: { name: 'run_command', args: { CommandLine: longLine, BypassSandbox: true } },
+  });
+  assert.equal(outWrap.decision, 'deny');
+  assert.match(outWrap.reason, /15 terminal rows/);
+  assert.match(outWrap.reason, /write_file/);
+});
+
+test('agy-guard-command allows normal unsandboxed commands with --body-file', () => {
+  const cmd = 'gh pr create --base main --head feat --title "t" --body-file /tmp/pr.md';
+  const out = runGuard({ toolCall: { name: 'run_command', args: { CommandLine: cmd, BypassSandbox: true } } });
+  assert.deepEqual(out, {});
+});
+
+test('agy-guard-command allows tall sandboxed commands', () => {
+  const body = Array.from({ length: 23 }, (_, i) => `print(${i})`).join('\n');
+  const cmd = `python3 - <<'EOF'\n${body}\nEOF`;
+  for (const args of [{ CommandLine: cmd, BypassSandbox: false }, { CommandLine: cmd }]) {
+    const out = runGuard({ toolCall: { name: 'run_command', args } });
+    assert.deepEqual(out, {});
+  }
+});
+
+test('agy-guard-command fails open returning {} on malformed JSON or empty stdin', () => {
+  assert.deepEqual(runGuard(''), {});
+  assert.deepEqual(runGuard('{not json'), {});
 });
 
 test('dot_zshenv disables EQUALS and NOMATCH when ANTIGRAVITY_AGENT is set', zshOnly, () => {
