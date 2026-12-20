@@ -10,6 +10,7 @@ brew:
   - cometkim/tap
   - getagentseal/codeburn
   - hudochenkov/sshpass
+  - incoai/tap
   - jasonm4130/tap
   - terraform-linters/tap
   formulae:
@@ -43,6 +44,7 @@ brew:
   - hadolint
   - herdr
   - hudochenkov/sshpass/sshpass
+  - incoai/tap/splash
   - jasonm4130/tap/pipespy
   - make
   - mas
