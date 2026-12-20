@@ -4,6 +4,20 @@
 # Deduplicate PATH and fpath across all zsh invocations.
 typeset -U path fpath
 
+# Never export FPATH to child shells (it freezes versioned Cellar paths across
+# `brew upgrade zsh`). If an older parent process already exported a stale
+# FPATH, drop nonexistent entries and restore this zsh's functions dir.
+typeset +x FPATH
+() {
+  local -a found=(${^fpath}/compinit(N))
+  (( $#found )) && return
+  fpath=(${^fpath}(N-/))
+  local d
+  for d in "/opt/homebrew/Cellar/zsh/$ZSH_VERSION/share/zsh/functions" "/usr/share/zsh/$ZSH_VERSION/functions"; do
+    [[ -d "$d" ]] && { fpath+=("$d"); break; }
+  done
+}
+
 # Ensure homebrew bin is on PATH so tools like `op` resolve from any shell context
 [[ ":$PATH:" != *":/opt/homebrew/bin:"* ]] && export PATH="/opt/homebrew/bin:$PATH"
 
