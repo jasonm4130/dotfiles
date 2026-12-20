@@ -4,8 +4,9 @@ export HOMEBREW_CELLAR="/opt/homebrew/Cellar"
 export HOMEBREW_REPOSITORY="/opt/homebrew"
 export INFOPATH="/opt/homebrew/share/info:${INFOPATH:-}"
 typeset -U path fpath
+# Do not export FPATH: exporting it freezes versioned Cellar `functions` paths
+# into parent processes and breaks child shells after `brew upgrade zsh`.
 fpath=("/opt/homebrew/share/zsh/site-functions" $fpath)
-export FPATH
 
 # Restore PATH order after macOS /etc/zprofile's path_helper runs:
 # ~/.local/bin (shims such as brew) -> mise shims -> Homebrew -> system -> Kiri.
