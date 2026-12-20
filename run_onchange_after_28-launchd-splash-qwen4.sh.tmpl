@@ -1,0 +1,20 @@
+#!/usr/bin/env bash
+# Reloads when the plist changes: {{ include "private_Library/private_LaunchAgents/dev.jasonmatthew.splash-qwen4.plist.tmpl" | sha256sum }}
+# …and when splash appears on PATH: binary={{ if lookPath "splash" }}present{{ else }}absent{{ end }}
+set -euo pipefail
+
+PLIST="$HOME/Library/LaunchAgents/dev.jasonmatthew.splash-qwen4.plist"
+
+if ! command -v splash >/dev/null 2>&1; then
+  echo "⏭  splash-qwen4 not loaded: splash is not on PATH. Install incoai/tap/splash, then chezmoi apply."
+  exit 0
+fi
+if [ ! -f "$PLIST" ]; then
+  echo "⏭  splash-qwen4 not loaded: $PLIST not deployed yet; chezmoi apply again to deploy it."
+  exit 0
+fi
+
+echo "🔁 (Re)loading splash-qwen4 launchd agent"
+launchctl unload "$PLIST" 2>/dev/null || true
+launchctl load -w "$PLIST"
+echo "✅ splash-qwen4 agent loaded"

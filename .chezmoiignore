@@ -76,5 +76,10 @@ archive/**
 Library/LaunchAgents/dev.jasonmatthew.ships-log-shipper.plist
 {{- end }}
 
+# Splash Qwen4 server: deploy the LaunchAgent only when splash is on PATH.
+{{- if not (lookPath "splash") }}
+Library/LaunchAgents/dev.jasonmatthew.splash-qwen4.plist
+{{- end }}
+
 # Herdr app: generated per-mod type files (gpui-shell rewrites them)
 .config/herdr-app/mods/*/gpui-kit.d.ts

@@ -1,0 +1,219 @@
+#!/usr/bin/env python3
+"""Quick CLI client for the local Splash Qwen4 server."""
+
+from __future__ import annotations
+
+import argparse
+import json
+import os
+import sys
+import urllib.error
+import urllib.request
+
+DEFAULT_URL = "http://127.0.0.1:8000"
+DEFAULT_MODEL = "unsloth/Qwen4-35B-A3B-GGUF:UD-Q6_K_XL"
+
+
+def build_payload(
+    messages: list[dict[str, str]],
+    model: str,
+    effort: str,
+    max_tokens: int,
+    stream: bool,
+) -> dict[str, object]:
+    payload: dict[str, object] = {
+        "model": model,
+        "messages": messages,
+        "max_tokens": max_tokens,
+        "stream": stream,
+        "reasoning_effort": effort,
+    }
+    if effort == "off":
+        payload.update(
+            {
+                "temperature": 0.7,
+                "top_p": 0.80,
+                "top_k": 20,
+                "min_p": 0.0,
+                "presence_penalty": 1.5,
+                "repetition_penalty": 1.0,
+            }
+        )
+    else:
+        payload.update(
+            {
+                "temperature": 1.0,
+                "top_p": 0.95,
+                "top_k": 20,
+                "min_p": 0.0,
+                "presence_penalty": 0.0,
+                "repetition_penalty": 1.0,
+            }
+        )
+    return payload
+
+
+def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
+    parser = argparse.ArgumentParser(
+        prog="ask-local",
+        description="Send a prompt (and optional piped stdin) to the local Splash Qwen4 server.",
+    )
+    parser.add_argument("prompt", nargs="*", help="Prompt text.")
+    parser.add_argument(
+        "-t",
+        "--think",
+        action="store_true",
+        help="Enable thinking mode (shortcut for --effort high).",
+    )
+    parser.add_argument(
+        "--effort",
+        choices=["off", "low", "high", "xhigh"],
+        default=None,
+        help="Reasoning effort level (default: off, or high with --think).",
+    )
+    parser.add_argument(
+        "--show-thinking",
+        action="store_true",
+        help="Stream reasoning tokens to stderr when thinking is enabled.",
+    )
+    parser.add_argument("-s", "--system", help="Optional system prompt.")
+    parser.add_argument(
+        "-m",
+        "--model",
+        default=os.environ.get("SPLASH_MODEL", DEFAULT_MODEL),
+        help=f"Model ID (default: $SPLASH_MODEL or {DEFAULT_MODEL}).",
+    )
+    parser.add_argument(
+        "--url",
+        default=os.environ.get("SPLASH_URL", DEFAULT_URL),
+        help=f"Server base URL (default: $SPLASH_URL or {DEFAULT_URL}).",
+    )
+    parser.add_argument(
+        "--max-tokens",
+        type=int,
+        default=4096,
+        help="Maximum output tokens (default: 4096).",
+    )
+    parser.add_argument(
+        "--no-stream",
+        action="store_true",
+        help="Wait for the complete JSON response instead of streaming SSE tokens.",
+    )
+    return parser.parse_args(argv)
+
+
+def compose_user_content(prompt_parts: list[str], stdin_data: str) -> str:
+    prompt_text = " ".join(prompt_parts).strip()
+    stdin_text = stdin_data.strip()
+    if prompt_text and stdin_text:
+        return f"{prompt_text}\n\n{stdin_text}"
+    return prompt_text or stdin_text
+
+
+def unreachable_message(url: str, detail: object) -> str:
+    return (
+        f"ask-local: could not reach {url} ({detail}).\n"
+        "Check the LaunchAgent with: launchctl list | grep splash-qwen4\n"
+        "And inspect logs at: ~/Library/Logs/splash-qwen4.log"
+    )
+
+
+def main(argv: list[str] | None = None) -> int:
+    args = parse_args(argv)
+    stdin_data = "" if sys.stdin.isatty() else sys.stdin.read()
+    user_content = compose_user_content(args.prompt, stdin_data)
+    if not user_content:
+        print("ask-local: provide a prompt argument or pipe input on stdin.", file=sys.stderr)
+        return 2
+
+    effort = args.effort if args.effort is not None else ("high" if args.think else "off")
+    messages: list[dict[str, str]] = []
+    if args.system:
+        messages.append({"role": "system", "content": args.system})
+    messages.append({"role": "user", "content": user_content})
+
+    stream = not args.no_stream
+    base_url = args.url.rstrip("/")
+    endpoint = f"{base_url}/v1/chat/completions"
+    payload = build_payload(messages, args.model, effort, args.max_tokens, stream)
+    req = urllib.request.Request(
+        endpoint,
+        data=json.dumps(payload).encode("utf-8"),
+        headers={"Content-Type": "application/json"},
+        method="POST",
+    )
+
+    try:
+        with urllib.request.urlopen(req, timeout=300) as resp:
+            if not stream:
+                body = json.loads(resp.read().decode("utf-8"))
+                choice = body["choices"][0]
+                msg = choice.get("message") or {}
+                reasoning = msg.get("reasoning_content") or msg.get("reasoning") or ""
+                if args.show_thinking and reasoning:
+                    sys.stderr.write(reasoning)
+                    if not reasoning.endswith("\n"):
+                        sys.stderr.write("\n")
+                    sys.stderr.flush()
+                content = msg.get("content") or ""
+                sys.stdout.write(content)
+                if content and not content.endswith("\n"):
+                    sys.stdout.write("\n")
+                sys.stdout.flush()
+                return 0
+
+            wrote_content = False
+            last_content_char = ""
+            wrote_reasoning = False
+            last_reasoning_char = ""
+            for raw_line in resp:
+                line = raw_line.decode("utf-8", errors="replace").strip()
+                if not line or not line.startswith("data:"):
+                    continue
+                data = line[5:].strip()
+                if data == "[DONE]":
+                    break
+                chunk = json.loads(data)
+                choices = chunk.get("choices") or []
+                if not choices:
+                    continue
+                delta = choices[0].get("delta") or {}
+                reasoning = delta.get("reasoning_content") or delta.get("reasoning") or ""
+                if args.show_thinking and reasoning:
+                    if not wrote_reasoning:
+                        wrote_reasoning = True
+                    sys.stderr.write(reasoning)
+                    sys.stderr.flush()
+                    last_reasoning_char = reasoning[-1]
+                content = delta.get("content") or ""
+                if content:
+                    if wrote_reasoning and not wrote_content and last_reasoning_char != "\n":
+                        sys.stderr.write("\n")
+                        sys.stderr.flush()
+                    wrote_content = True
+                    sys.stdout.write(content)
+                    sys.stdout.flush()
+                    last_content_char = content[-1]
+
+            if wrote_reasoning and not wrote_content and last_reasoning_char != "\n":
+                sys.stderr.write("\n")
+                sys.stderr.flush()
+            if not wrote_content or last_content_char != "\n":
+                sys.stdout.write("\n")
+                sys.stdout.flush()
+            return 0
+    except urllib.error.HTTPError as exc:
+        err_body = exc.read().decode("utf-8", errors="replace").strip()
+        detail = f"HTTP {exc.code}"
+        if err_body:
+            detail = f"{detail}: {err_body}"
+        print(f"ask-local: request to {endpoint} failed ({detail}).", file=sys.stderr)
+        return 1
+    except (urllib.error.URLError, ConnectionError, TimeoutError, OSError) as exc:
+        reason = getattr(exc, "reason", exc)
+        print(unreachable_message(endpoint, reason), file=sys.stderr)
+        return 1
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())
