@@ -17,6 +17,8 @@
         (dict "id" "mac/grok" "root" "~/.grok/sessions" "harness" "grok"))
       "session_tags_dir" "~/.local/state/ships-log/sessions"
       "firstmate_homes" $homes
-      "no_mistakes_homes" (list "~/.no-mistakes") -}}
+      "no_mistakes_homes" (list "~/.no-mistakes")
+      "antigravity_homes" (list "~/.gemini/antigravity-cli/brain")
+      "entropy_mask" true -}}
 {{- if .shipsLog.caFile -}}{{- $_ := set $config "tls" (dict "ca" .shipsLog.caFile) -}}{{- end -}}
 {{ toPrettyJson $config }}
