@@ -28,7 +28,7 @@ A repo's own AGENTS.md wins where it conflicts with this file, except for the co
 - A static-limit failure gets a fix based on the signal behind it, not another static cap; a labelled stop-gap with a ticket is fine.
 - After a mistake, add the cheapest check that would have caught it (test, lint, script) rather than a new prose rule.
 - Present review findings (Codex, Grok, code review) as a one-sentence headline, what breaks if ignored, and the fix; raw output only on request.
-- Before dispatching parallel research agents, show the proposed angles and wait for an explicit go.
+- Before dispatching parallel research agents, state the angles in a line or two and start; wait for a go only above five agents.
 - Jason's own surfaces (GitHub profile, portfolio) stay restrained: strong type, whitespace, one honest statement ("beautiful but simple, real not performance").
 
 ## Secrets, git and CI
