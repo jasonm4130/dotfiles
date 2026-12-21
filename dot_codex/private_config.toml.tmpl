@@ -3,7 +3,10 @@
 {{- if stat $path -}}
 {{- $live = fromToml (include $path) -}}
 {{- end -}}
-{{/* Own the model choice only; preserve the app's own state (projects, plugins, desktop, tui). */}}
+{{/* Own the model choice and private memory (off: repo memory lives in one reviewed place, see AGENTS.md); preserve the app's own state (projects, plugins, desktop, tui). */}}
 model = "gpt-6.2-sol"
 model_reasoning_effort = "medium"
-{{ toToml (omit $live "model" "model_reasoning_effort" "developer_instructions" "approvals_reviewer" "agents" "otel" "mcp_servers" "hooks") -}}
+{{ toToml (omit $live "model" "model_reasoning_effort" "developer_instructions" "approvals_reviewer" "agents" "otel" "mcp_servers" "hooks" "memories") }}
+[memories]
+generate_memories = false
+use_memories = false

@@ -8,6 +8,8 @@ tests/**
 bootstrap.sh
 AGENTS.md
 CLAUDE.md
+AGENTS.local.md
+CLAUDE.local.md
 .gitignore
 .github
 .github/**
