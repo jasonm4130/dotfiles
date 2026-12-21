@@ -21,7 +21,6 @@
 .codex-fm-workers/hooks.json
 .codex-fm-workers/hooks
 .codex-fm-workers/rules
-.claude/agents
 .claude/hooks
 .claude/rules
 .claude/skills/gmail-connector
