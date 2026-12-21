@@ -1,0 +1,10 @@
+{
+  "place": "none",
+  "title": "Brisbane",
+  "palette": [
+    { "title": "Brisbane: Live sky and weather", "command": "j-brisbane.live", "words": "pixel city river live now" },
+    { "title": "Brisbane: Next preview", "command": "j-brisbane.next", "words": "pixel city preview cycle mood" },
+    { "title": "Brisbane: Storm", "command": "j-brisbane.storm", "words": "pixel city preview lightning rain" },
+    { "title": "Brisbane: Fireworks", "command": "j-brisbane.fireworks", "words": "pixel city preview riverfire new year" }
+  ]
+}

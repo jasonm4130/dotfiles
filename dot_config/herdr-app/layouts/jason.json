@@ -492,14 +492,14 @@
           "id": "horizon",
           "type": "block",
           "size": {
-            "px": 128
+            "px": 168
           },
           "min": 96,
           "max": 180,
           "background": "surface",
           "radius": 11,
           "content": {
-            "mod": "j-horizon"
+            "mod": "j-brisbane"
           }
         },
         {
