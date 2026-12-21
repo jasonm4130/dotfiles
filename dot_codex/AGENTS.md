@@ -8,13 +8,14 @@ A repo's own AGENTS.md wins where it conflicts with this file, except for the co
 - Put a warning, risk or cost in the first line of a reply. Prose by default, no trailing recap.
 - Git: stage explicit paths, never `commit -a`. Merge PRs with `gh pr merge --merge`; never `--admin` past failing checks.
 - Make changes in a git worktree under ~/Code/.worktrees/<repo>/<branch>, not the main checkout: Jason and other sessions commit there at the same time. Once its branch has merged, remove the worktree and fast-forward the local main checkout (`git pull --ff-only`, if clean) so it stays up to date with origin.
-- Run anything that waits more than about a minute (CI watches, deploys, playbooks, builds, poll loops) in the background, so it never blocks the chat; pick up its result when it finishes.
+- Waiting: the agent talking to Jason runs anything over about a minute (CI watches, deploys, playbooks, builds, poll loops) in the background, so it never blocks the chat, and picks up the result when it finishes. A helper agent waits in the foreground, because nothing wakes it once it stops.
 - Python uses uv; JS/TS uses pnpm; GitHub goes through `gh`.
 - Runtimes come from mise: respect a repo's `mise.toml`, `.tool-versions`, `.nvmrc` or `engines`, and use `mise use` or `mise exec`, not brew, nvm or global installs. Global npm tools exist per Node version, so one installed under one version is missing under another; run `mise reshim` after installing.
 - Repos live in `~/Code`. `~/Code/AGENTS.md` maps them by area; read it when the user names a project outside the current repo or a task spans repos. Personal config lives in chezmoi: edit the source, read `chezmoi diff <target>`, then `chezmoi apply <target>`.
 - Before researching a topic from scratch, search Jason's LLM wiki: `python3 ~/Code/llm-wiki/scripts/qmd_bootstrap.py --exec query "<question>" < /dev/null`, or read `~/Code/llm-wiki/index.md`. Its claims are dated, so re-verify anything time-sensitive.
 - A durable finding from other work goes to the wiki as one new file in `~/Code/llm-wiki/inbox/`, following that repo's AGENTS.md.
-- Memory: a fact about one repo under `~/Code` goes to `~/Code/.map/<repo>/memory.md`, quoting Jason's words on a `source:` line, committed on its own in `~/Code/.map` (`~/Code/AGENTS.md`, Memory section, has the rules). Claude Code loads that file through the repo's local imports; any other agent reads it on entering the repo. Rules for every repo go in this file, as a chezmoi diff. Never turn a one-session approval into a rule, and ask when the scope is unclear.
+- Before working on a repo under `~/Code`, however you reach it (file tools, shell, `gh`, ssh), read its AGENTS.md and `~/Code/.map/<repo>/memory.md`. Don't assume either was loaded for you.
+- Memory: a fact about one repo under `~/Code` goes to `~/Code/.map/<repo>/memory.md`, quoting Jason's words on a `source:` line, committed on its own in `~/Code/.map` (`~/Code/AGENTS.md`, Memory section, has the rules). Rules for every repo go in this file, as a chezmoi diff. Never turn a one-session approval into a rule, and ask when the scope is unclear.
 - If a repo has no AGENTS.md, ask before substantial work whether to write a short one.
 
 ## Working with Jason
@@ -28,8 +29,14 @@ A repo's own AGENTS.md wins where it conflicts with this file, except for the co
 - A static-limit failure gets a fix based on the signal behind it, not another static cap; a labelled stop-gap with a ticket is fine.
 - After a mistake, add the cheapest check that would have caught it (test, lint, script) rather than a new prose rule.
 - Present review findings (Codex, Grok, code review) as a one-sentence headline, what breaks if ignored, and the fix; raw output only on request.
-- Before dispatching parallel research agents, show the proposed angles and wait for an explicit go.
 - Jason's own surfaces (GitHub profile, portfolio) stay restrained: strong type, whitespace, one honest statement ("beautiful but simple, real not performance").
+
+## Splitting up work
+
+- Decide for yourself when to use helper agents (teammates, subagents); Jason should not have to ask. When the work has two or more independent parts that each take real work (several repos or subsystems, separate research angles, competing causes of a bug, building plus checking), start 2 to 5 helpers and say in one line who has what. Ask first above 5, or when the provider's weekly allowance is over 80% used.
+- Work alone on quick questions, sequential steps and edits to the same files.
+- Give each helper its own question or files, the context it can't see, what done looks like, and a job small enough to finish without running out of context.
+- Whoever starts helpers owns the result: don't end a turn waiting on one unless something will wake you, chase any that stop without reporting, check what comes back, have fresh eyes review non-trivial changes, then close them down and give Jason one summary.
 
 ## Secrets, git and CI
 
