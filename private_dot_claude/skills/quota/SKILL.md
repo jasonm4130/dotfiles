@@ -1,19 +1,20 @@
 ---
 name: quota
-description: Read how much of the Claude, Codex and Grok subscription allowances is used and when each resets. Use before handing work to another provider, before a long or parallel run, or when asked about usage, limits, quota or resets.
+description: Read how much of the Claude, Codex, Google (Antigravity, `agy`) and Grok subscription allowances is used and when each resets. Use before handing work to another provider, before a long or parallel run, or when asked about usage, limits, quota or resets.
 ---
 
-# Subscription usage across Claude, Codex and Grok
+# Subscription usage across Claude, Codex, Google and Grok
 
-Run all three; none starts a model request. Each prints JSON with a `windows` list of `usedPercent` and `resetsAt` (UTC).
+Run all four; none starts a model request. The three `*-usage` scripts print JSON with a `windows` list of `usedPercent` and `resetsAt` (UTC); `agy` has its own shape, described below.
 
 ```bash
 claude-usage --json < /dev/null
 codex-usage --json < /dev/null
+agy usage --json < /dev/null
 grok-usage --json < /dev/null
 ```
 
-Report each provider as percent used, the window it covers, and the reset in local time. All three read undocumented interfaces that can change with any CLI release, so a script that exits non-zero is a finding to report with its message, not a reason to guess a number.
+Report each provider as percent used, the window it covers, and the reset in local time. The scripts read undocumented interfaces that can change with any CLI release, so a command that exits non-zero is a finding to report with its message, not a reason to guess a number.
 
 ## Claude
 
@@ -24,6 +25,10 @@ When `source` is `snapshot`, the login had expired or was refused and the number
 ## Codex
 
 `codex-usage` asks Codex's own app-server, which handles the login. `durationMinutes` 10080 is the weekly window. `limitResetsAvailable` counts free full resets of the limit: mention them when a window is above 80%. `creditBalance` is prepaid credit, separate from the plan's windows.
+
+## Google
+
+`agy usage` is the Antigravity CLI's own command. The numbers are in `command.data.groups[].buckets[]`: `remaining_fraction` is what is left, so percent used is `(1 - remaining_fraction) * 100`. `window` is `weekly` or `5h`, and `reset_time` is UTC, missing on an untouched bucket. The `Gemini Models` group is Google's allowance; `Claude and GPT models` is a separate allowance inside Antigravity, not the Claude or Codex plan. On a login error, ask Jason to run `agy login`.
 
 ## Grok
 
