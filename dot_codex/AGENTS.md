@@ -13,6 +13,7 @@ A repo's own AGENTS.md wins where it conflicts with this file, except for the co
 - Runtimes come from mise: respect a repo's `mise.toml`, `.tool-versions`, `.nvmrc` or `engines`, and use `mise use` or `mise exec`, not brew, nvm or global installs. Global npm tools exist per Node version, so one installed under one version is missing under another; run `mise reshim` after installing.
 - Repos live in `~/Code`. `~/Code/AGENTS.md` maps them by area; read it when the user names a project outside the current repo or a task spans repos. Personal config lives in chezmoi: edit the source, read `chezmoi diff <target>`, then `chezmoi apply <target>`.
 - Before researching a topic from scratch, search Jason's LLM wiki: `python3 ~/Code/llm-wiki/scripts/qmd_bootstrap.py --exec query "<question>" < /dev/null`, or read `~/Code/llm-wiki/index.md`. Its claims are dated, so re-verify anything time-sensitive.
+- Datasets fetched for a project are kept for good in the datasets share on brok, not only in a worktree or scratch folder.
 - A durable finding from other work goes to the wiki as one new file in `~/Code/llm-wiki/inbox/`, following that repo's AGENTS.md.
 - Before working on a repo under `~/Code`, however you reach it (file tools, shell, `gh`, ssh), read its AGENTS.md and `~/Code/.map/<repo>/memory.md`. Don't assume either was loaded for you.
 - Memory: a fact about one repo under `~/Code` goes to `~/Code/.map/<repo>/memory.md`, quoting Jason's words on a `source:` line, committed on its own in `~/Code/.map` (`~/Code/AGENTS.md`, Memory section, has the rules). Rules for every repo go in this file, as a chezmoi diff. Never turn a one-session approval into a rule, and ask when the scope is unclear.
@@ -43,6 +44,7 @@ A repo's own AGENTS.md wins where it conflicts with this file, except for the co
 - A secret seen in plaintext or printed in a transcript is exposed: say "rotate it" first; the new value goes into 1Password by Jason's hand, and the burned one is not migrated.
 - If `op-agent` fails, or a needed item is outside the Agents vault, stop and hand Jason a `!` command rather than moving items yourself. A secret that resolves empty stops the run.
 - A hanging `git commit` or "failed to fill whole buffer" means 1Password is locked: ask Jason to unlock it; signing stays on 1Password.
+- A hanging GitHub push or fetch can instead be a stale shared SSH connection: retry once with `GIT_SSH_COMMAND="ssh -o ControlMaster=no -o ControlPath=none"` before blaming 1Password.
 - Before making anything public, sweep for secrets and PII beyond gitleaks (tracked files, credential-shaped strings, long base64/hex, PEM headers, `/Users/` paths, full history file list) and report clean / mild PII / outstanding.
 - Merge only when `gh pr checks <pr> --json bucket` shows no pending, fail or cancel and at least one pass; `--watch` can exit early.
 - CI runs on the self-hosted k3s runners on the Dells; plain container runners are the default (Renovate and pnpm release-age delays keep dependency risk low), and the `-docker` label only for jobs that need a Docker daemon.
