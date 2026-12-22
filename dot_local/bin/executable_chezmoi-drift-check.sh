@@ -21,12 +21,14 @@ else
   echo "=== $(date): no drift ==="
 fi
 
-# Repos in ~/Code that the private code map doesn't mention yet.
+# The private code map's own check: memory hook, worktrees, unmapped repos.
+# The alert shows its first finding; the log has them all.
 map_check="$HOME/Code/.map/bin/check"
 if [[ -x "$map_check" ]]; then
-  if ! unmapped="$("$map_check")"; then
-    echo "=== $(date): code map out of date ==="
-    printf '%s\n' "$unmapped"
-    /usr/bin/osascript -e "display notification \"Repos missing from ~/Code/.map — run ~/Code/.map/bin/check\" with title \"code map\""
+  if ! findings="$("$map_check" 2>&1)"; then
+    echo "=== $(date): code map findings ==="
+    printf '%s\n' "$findings"
+    first="$(printf '%s\n' "$findings" | head -1 | tr -d '"\\' | cut -c1-140)"
+    /usr/bin/osascript -e "display notification \"$first — run ~/Code/.map/bin/check\" with title \"code map\""
   fi
 fi

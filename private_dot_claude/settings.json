@@ -101,6 +101,16 @@
             "timeout": 5
           }
         ]
+      },
+      {
+        "matcher": "compact|clear",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "[ ! -x ~/Code/.map/bin/repo-context ] || ~/Code/.map/bin/repo-context",
+            "timeout": 5
+          }
+        ]
       }
     ],
     "UserPromptSubmit": [
@@ -132,6 +142,27 @@
           {
             "type": "command",
             "command": "~/.local/bin/claude-block-jobs-p"
+          }
+        ]
+      },
+      {
+        "matcher": "Bash|Read|Edit|Write|MultiEdit|NotebookEdit|Grep|Glob",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "[ ! -x ~/Code/.map/bin/repo-context ] || ~/Code/.map/bin/repo-context",
+            "timeout": 5
+          }
+        ]
+      }
+    ],
+    "PostCompact": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "[ ! -x ~/Code/.map/bin/repo-context ] || ~/Code/.map/bin/repo-context",
+            "timeout": 5
           }
         ]
       }
@@ -186,6 +217,9 @@
     },
     "claude-fable-5-2": {
       "effortLevel": "medium"
+    },
+    "claude-opus-5-6": {
+      "effortLevel": "high"
     }
   },
   "autoCompactWindow": 300000,
