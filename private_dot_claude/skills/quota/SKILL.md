@@ -24,7 +24,7 @@ When `source` is `snapshot`, the login had expired or was refused and the number
 
 ## Codex
 
-`codex-usage` asks Codex's own app-server, which handles the login. `durationMinutes` 10080 is the weekly window. `limitResetsAvailable` counts free full resets of the limit: mention them when a window is above 80%. `creditBalance` is prepaid credit, separate from the plan's windows.
+`codex-usage` asks Codex's own app-server, which handles the login. `durationMinutes` 300 is the 5-hour window and 10080 the weekly one; report both. `limitResetsAvailable` counts free full resets of the limit: mention them when a window is above 80%. `creditBalance` is prepaid credit: a run does not stop when a window reaches 100%, it carries on and spends this. Compare the balance before and after a long run, and stop the run before either window reaches 100%.
 
 ## Google
 
@@ -36,6 +36,7 @@ When `source` is `snapshot`, the login had expired or was refused and the number
 
 ## Using the numbers
 
+- Compare percent used with how much of the window has passed, not with zero: 33% used halfway through the week is spare capacity.
 - A provider above 80% of a window with more than a day to its reset is short: move work that can wait to another provider.
 - A provider under 50% with a reset inside a day has allowance that will expire unused: prefer it for delegated reviews and bounded tasks.
 - Agent teams and parallel subagents spend the Claude weekly window several times faster than one session; check before starting them.
