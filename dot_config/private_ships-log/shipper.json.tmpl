@@ -20,6 +20,7 @@
       "no_mistakes_homes" (list "~/.no-mistakes")
       "antigravity_homes" (list "~/.gemini/antigravity-cli/brain")
       "claude_statusline_file" "~/.local/state/ships-log/claude-statusline.json"
+      "plan_limits_dir" "~/.local/state/ships-log/plan-limits"
       "redaction_model" (dict "path" "~/.local/share/ships-log/model" "threads" 4) -}}
 {{- if .shipsLog.caFile -}}{{- $_ := set $config "tls" (dict "ca" .shipsLog.caFile) -}}{{- end -}}
 {{ toPrettyJson $config }}

@@ -1,0 +1,44 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+    <key>Label</key>
+    <string>dev.jasonmatthew.plan-limits</string>
+
+    <!-- One flag per provider that is switched on (.chezmoidata/plan-limits.yaml) and whose
+         CLI is on PATH. -->
+    <key>ProgramArguments</key>
+    <array>
+        <string>{{ .chezmoi.homeDir }}/.local/bin/plan-limits-collect</string>
+{{- if and .planLimits.google (lookPath "agy") }}
+        <string>--google</string>
+{{- end }}
+{{- if and .planLimits.grok (lookPath "grok") }}
+        <string>--grok</string>
+{{- end }}
+    </array>
+
+    <!-- agy, grok-usage, grok and node. -->
+    <key>EnvironmentVariables</key>
+    <dict>
+        <key>PATH</key>
+        <string>{{ .chezmoi.homeDir }}/.local/bin:{{ .chezmoi.homeDir }}/.local/share/mise/shims:/opt/homebrew/bin:/usr/bin:/bin</string>
+    </dict>
+
+    <!-- Every 15 minutes; the script itself holds Grok to once an hour. -->
+    <key>StartInterval</key>
+    <integer>900</integer>
+
+    <key>RunAtLoad</key>
+    <true/>
+
+    <key>ProcessType</key>
+    <string>Background</string>
+
+    <key>StandardOutPath</key>
+    <string>{{ .chezmoi.homeDir }}/Library/Logs/plan-limits.log</string>
+
+    <key>StandardErrorPath</key>
+    <string>{{ .chezmoi.homeDir }}/Library/Logs/plan-limits.log</string>
+</dict>
+</plist>
