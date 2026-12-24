@@ -1,0 +1,136 @@
+#!/usr/bin/env node
+// Writes Google's and Grok's plan limits as the small files the ships-log shipper reads
+// (`plan_limits_dir`). Runs `agy usage --json` and `grok-usage --json`, neither of which
+// starts a model request. Only the fields below are kept, and nothing a CLI prints is logged.
+const { execFileSync } = require('node:child_process');
+const fs = require('node:fs');
+const os = require('node:os');
+const path = require('node:path');
+
+const DIR = process.env.PLAN_LIMITS_DIR || path.join(os.homedir(), '.local/state/ships-log/plan-limits');
+// Grok is read at most this often, failed reads included.
+const GROK_EVERY_MS = 60 * 60 * 1000;
+// Where the LaunchAgent sends this script's output; emptied once it passes this size.
+const LOG = path.join(os.homedir(), 'Library/Logs/plan-limits.log');
+const LOG_MAX_BYTES = 256 * 1024;
+const WINDOWS = { '5h': 'five_hour', five_hour: 'five_hour', weekly: 'seven_day' };
+const GOOGLE_GROUPS = {
+  'Gemini Models': { limit_id: 'gemini', limit_name: 'Gemini Models' },
+  // Antigravity's own allowance for these models, not the Claude or Codex plan.
+  'Claude and GPT models': { limit_id: 'claude-gpt', limit_name: 'Other models in Antigravity (Claude and GPT)' },
+};
+
+class Unusable extends Error {}
+
+function run(command) {
+  let out;
+  try {
+    out = execFileSync(command[0], command.slice(1), {
+      encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'], timeout: 60000, maxBuffer: 1024 * 1024,
+    });
+  } catch (error) {
+    // The error's own message can carry the CLI's output, so only its code is kept.
+    throw new Unusable(`${command[0]} failed (${error.code ?? `exit ${error.status}`})`);
+  }
+  try {
+    return JSON.parse(out);
+  } catch {
+    throw new Unusable(`${command[0]} did not print JSON`);
+  }
+}
+
+function time(value) {
+  const at = new Date(value);
+  if (typeof value !== 'string' || Number.isNaN(at.getTime())) throw new Unusable('a time could not be read');
+  return at.toISOString();
+}
+
+function percent(value) {
+  if (typeof value !== 'number' || !(value >= 0 && value <= 999.999)) throw new Unusable('a percentage could not be read');
+  return Math.round(value * 100) / 100;
+}
+
+function google() {
+  const groups = run(['agy', 'usage', '--json'])?.command?.data?.groups;
+  if (!Array.isArray(groups)) throw new Unusable('unrecognized usage shape');
+  const windows = [];
+  for (const group of groups) {
+    const names = GOOGLE_GROUPS[group?.name];
+    if (!names) continue;
+    for (const bucket of group.buckets ?? []) {
+      const window = WINDOWS[bucket?.window];
+      if (!window) continue;
+      const left = bucket.remaining_fraction;
+      if (typeof left !== 'number') throw new Unusable('a percentage could not be read');
+      windows.push({
+        ...names,
+        window,
+        used_percent: percent((1 - left) * 100),
+        resets_at: bucket.reset_time === undefined ? null : time(bucket.reset_time),
+      });
+    }
+  }
+  return { provider: 'google', observed_at: new Date().toISOString(), plan: null, windows };
+}
+
+function grok() {
+  const usage = run(['grok-usage', '--json']);
+  if (!Array.isArray(usage?.windows)) throw new Unusable('unrecognized usage shape');
+  const windows = usage.windows.filter((w) => WINDOWS[w?.window]).map((w) => ({
+    limit_id: null,
+    limit_name: null,
+    window: WINDOWS[w.window],
+    used_percent: percent(w.usedPercent),
+    resets_at: w.resetsAt == null ? null : time(w.resetsAt),
+  }));
+  const plan = typeof usage.plan === 'string' && /^[A-Za-z0-9 ()+,._-]{1,24}$/.test(usage.plan) ? usage.plan : null;
+  return { provider: 'grok', observed_at: time(usage.observedAt), plan, windows };
+}
+
+/** Replaces `<provider>.json` in one step, readable by this user only. */
+function write(reading) {
+  if (reading.windows.length === 0) throw new Unusable('no window this can record');
+  const file = path.join(DIR, `${reading.provider}.json`);
+  // The shipper skips names that start with a dot.
+  const temp = path.join(DIR, `.${reading.provider}.${process.pid}.tmp`);
+  try {
+    fs.writeFileSync(temp, `${JSON.stringify(reading)}\n`, { mode: 0o600, flag: 'wx' });
+    fs.renameSync(temp, file);
+  } finally {
+    fs.rmSync(temp, { force: true });
+  }
+}
+
+/** Whether Grok is due; if so, this attempt is noted before it is made. */
+function grokDue() {
+  const stamp = path.join(DIR, '.grok-attempt');
+  const last = fs.statSync(stamp, { throwIfNoEntry: false })?.mtimeMs;
+  const age = Date.now() - (last ?? 0);
+  if (age >= 0 && age < GROK_EVERY_MS) return false;
+  fs.writeFileSync(stamp, '', { mode: 0o600 });
+  return true;
+}
+
+function main(args) {
+  if (args.some((arg) => arg !== '--google' && arg !== '--grok')) {
+    console.error('usage: plan-limits-collect [--google] [--grok]');
+    return 2;
+  }
+  if ((fs.statSync(LOG, { throwIfNoEntry: false })?.size ?? 0) > LOG_MAX_BYTES) fs.truncateSync(LOG);
+  fs.mkdirSync(DIR, { recursive: true, mode: 0o700 });
+  let failed = 0;
+  const collect = (provider, read) => {
+    try {
+      write(read());
+    } catch (error) {
+      failed = 1;
+      console.error(`${new Date().toISOString()} plan-limits-collect: ${provider}: ${
+        error instanceof Unusable ? error.message : (error.code ?? 'unexpected error')}`);
+    }
+  };
+  if (args.includes('--google')) collect('google', google);
+  if (args.includes('--grok') && grokDue()) collect('grok', grok);
+  return failed;
+}
+
+process.exitCode = main(process.argv.slice(2));

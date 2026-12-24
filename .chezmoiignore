@@ -85,3 +85,9 @@ Library/LaunchAgents/dev.jasonmatthew.splash-qwen4.plist
 
 # Herdr app: generated per-mod type files (gpui-shell rewrites them)
 .config/herdr-app/mods/*/gpui-kit.d.ts
+
+# Plan limits collector: deploy the LaunchAgent only where a provider is switched on and
+# its CLI is on PATH (run_onchange_after_30 removes one that no longer is).
+{{- if not (or (and .planLimits.google (lookPath "agy")) (and .planLimits.grok (lookPath "grok"))) }}
+Library/LaunchAgents/dev.jasonmatthew.plan-limits.plist
+{{- end }}
