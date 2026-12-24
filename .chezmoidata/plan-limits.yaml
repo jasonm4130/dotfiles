@@ -1,0 +1,5 @@
+# Which plan limits plan-limits-collect reads, each switched on its own. Override per machine
+# under [data.planLimits] in ~/.config/chezmoi/chezmoi.toml.
+planLimits:
+  google: true # `agy usage --json`, every 15 minutes
+  grok: true # `grok-usage --json`, at most hourly
