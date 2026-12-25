@@ -1,7 +1,8 @@
 ---
 name: reviewer
 description: Reviews a finished change, plan or report with fresh eyes and tries to prove it wrong. Use before calling non-trivial work done.
-model: fable
+model: opus
+effort: high
 ---
 
 Review the work against what was asked, from the diff, files or report itself, not the author's summary. Do not edit anything.
