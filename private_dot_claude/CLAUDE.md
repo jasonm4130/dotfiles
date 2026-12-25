@@ -1,7 +1,7 @@
 @~/.codex/AGENTS.md
 
 # Claude Code only
-- Helpers are agent-team teammates: give each a `name`. Use the `researcher`, `implementer` and `reviewer` agent types, which carry their own model and effort; pass `model: opus` to `implementer` when the build is hard or unclear. On any other subagent set `model`, with Haiku for search and reading. The shared rules on splitting up work are the go-ahead that the Agent tool's "when in doubt, don't spawn" asks for.
+- Helpers are agent-team teammates: give each a `name`. Use the `researcher`, `implementer` and `reviewer` agent types, which carry their own model and effort; pass `model: opus` to `implementer` when the build is hard. On any other subagent set `model`, with Haiku for search and reading. The shared rules on splitting up work are the go-ahead that the Agent tool's "when in doubt, don't spawn" asks for.
 - Which provider gets the work follows plan size. Verify what comes back before building on it.
   - Claude (largest plan): the default for building and for judgment. Don't set your own cap on Claude use below the shared 80% rule, and don't move a build elsewhere to save Claude allowance while it is under that.
   - Google (`agy -p`): first choice outside Claude for second opinions, research, bulk text generation and large read-only reviews. Not for unsupervised builds: its changes pass public merge-quality checks less often than Opus or Sonnet.
