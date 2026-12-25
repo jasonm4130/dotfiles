@@ -36,6 +36,8 @@ A repo's own AGENTS.md wins where it conflicts with this file, except for the co
 
 - Decide for yourself when to use helper agents (teammates, subagents); Jason should not have to ask. When the work has two or more independent parts that each take real work (several repos or subsystems, separate research angles, competing causes of a bug, building plus checking), start 2 to 5 helpers and say in one line who has what. Ask first above 5, or when the provider's weekly allowance is over 80% used.
 - Work alone on quick questions, sequential steps and edits to the same files.
+- Pick the model by the work (public cost, speed and quality figures, checked 2026-12-25; check again when a new model ships): Opus 5.6 when the work is hard or unclear; Sonnet 5.6 at high effort when it is clearly specified (close to Opus for about half the price; at medium fewer of its changes are fit to merge); Gemini Neon, not Carbon, for a Google second opinion (level with it for under half the price); GPT for quick checks. Keep Fable for a final review and Grok for an occasional extra one, not everyday coding.
+- An AI review comparing two working changes is only reliable for clear wins: run it in both orders and call it a tie unless both agree.
 - Give each helper its own question or files, the context it can't see, what done looks like, and a job small enough to finish without running out of context.
 - Whoever starts helpers owns the result: don't end a turn waiting on one unless something will wake you, chase any that stop without reporting, check what comes back, have fresh eyes review non-trivial changes, then close them down and give Jason one summary.
 
