@@ -11,5 +11,8 @@ eval "$(/opt/homebrew/bin/brew shellenv)"
 {{- range .brew.taps }}
 brew trust --tap "{{ . }}"
 {{- end }}
-brew bundle --file="$HOME/Brewfile"
+# Install what is missing, upgrade nothing: a cask upgrade swaps the bundle under
+# a running app, and some need sudo. brew-weekly-update.sh and the apps' own
+# updaters handle upgrades.
+brew bundle --no-upgrade --file="$HOME/Brewfile"
 echo "✅ brew bundle complete"
