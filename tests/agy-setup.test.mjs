@@ -9,7 +9,7 @@ const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const ROOT = path.join(__dirname, '..');
 const HOOK_PATH = path.join(ROOT, 'dot_local', 'bin', 'executable_agy-hc-resume');
 const GUARD_PATH = path.join(ROOT, 'dot_local', 'bin', 'executable_agy-guard-command');
-const HOOKS_TMPL_PATH = path.join(ROOT, 'dot_gemini', 'config', 'hooks.json.tmpl');
+const HOOKS_TMPL_PATH = path.join(ROOT, 'dot_gemini', 'private_config', 'hooks.json.tmpl');
 const ZSHENV_PATH = path.join(ROOT, 'dot_zshenv');
 
 const zshOnly = spawnSync('zsh', ['-f', '-c', 'exit 0']).status === 0
@@ -38,7 +38,7 @@ test('agy-hc-resume returns {} when conversationId is missing or unsafe', () => 
   }
 });
 
-test('dot_gemini/config/hooks.json.tmpl renders valid JSON wiring agy-hc-resume and agy-guard-command', () => {
+test('dot_gemini/private_config/hooks.json.tmpl renders valid JSON wiring agy-hc-resume and agy-guard-command', () => {
   const tmpl = readFileSync(HOOKS_TMPL_PATH, 'utf8');
   const res = spawnSync('chezmoi', ['execute-template', `--source=${ROOT}`], {
     input: tmpl,
