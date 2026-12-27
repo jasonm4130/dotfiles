@@ -46,10 +46,6 @@ DEFAULT_MODEL_SETTINGS: dict[str, dict[str, Any]] = {
         "external_engine": "splash",
         "is_default": True,
     },
-    "mlx-community--Qwen4-35B-A3B-oQ6e-mtp": {
-        "trust_remote_code": True,
-        "mtp_enabled": True,
-    },
     "mlx-community--NemoChonk-Nano-95B-A7B-Preview-oQ4e-mtp": {
         "mtp_enabled": True,
     },

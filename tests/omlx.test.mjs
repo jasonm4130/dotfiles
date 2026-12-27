@@ -146,8 +146,7 @@ test('omlx-bootstrap-config creates defaults and preserves existing keys on re-r
   assert.equal(models.version, 4);
   assert.equal(models.models['Qwen4-35B-A3B-UD-Q6_K_XL'].external_engine, 'splash');
   assert.equal(models.models['Qwen4-35B-A3B-UD-Q6_K_XL'].is_default, true);
-  assert.equal(models.models['mlx-community--Qwen4-35B-A3B-oQ6e-mtp'].trust_remote_code, true);
-  assert.equal(models.models['mlx-community--Qwen4-35B-A3B-oQ6e-mtp'].mtp_enabled, true);
+  assert.equal('mlx-community--Qwen4-35B-A3B-oQ6e-mtp' in models.models, false);
   assert.equal(models.models['mlx-community--NemoChonk-Nano-95B-A7B-Preview-oQ4e-mtp'].mtp_enabled, true);
   assert.equal(models.models['incoai--Qwen4-35B-A3B-DFlash2'].is_hidden, true);
   assert.equal(models.models['incoai--Qwen3.8-Flash-Next-DFlash2'].is_hidden, true);
@@ -323,11 +322,11 @@ test('ask-local supports --list, aliases, thinking kwargs, SSE streaming, and --
   assert.equal(requests[1].body.top_p, 0.95);
   assert.equal(requests[1].body.presence_penalty, 0.0);
 
-  // 4. --no-stream with qwen4-mlx alias, explicit --effort xhigh, and --system.
-  const r3 = await runAsync('python3', [ASK_LOCAL, '--url', baseUrl, '-m', 'qwen4-mlx', '--no-stream', '--effort', 'xhigh', '-s', 'Be brief', 'Hi']);
+  // 4. --no-stream with qwen38 alias, explicit --effort xhigh, and --system.
+  const r3 = await runAsync('python3', [ASK_LOCAL, '--url', baseUrl, '-m', 'qwen38', '--no-stream', '--effort', 'xhigh', '-s', 'Be brief', 'Hi']);
   assert.equal(r3.status, 0, r3.stderr);
   assert.equal(r3.stdout, 'Full reply\n');
-  assert.equal(requests[2].body.model, 'mlx-community--Qwen4-35B-A3B-oQ6e-mtp');
+  assert.equal(requests[2].body.model, 'mlx-community--Qwen3.8-27B-4bit');
   assert.equal(requests[2].body.stream, false);
   assert.equal(requests[2].body.reasoning_effort, 'xhigh');
   assert.deepEqual(requests[2].body.messages, [

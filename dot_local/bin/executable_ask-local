@@ -15,7 +15,6 @@ DEFAULT_MODEL = "Qwen4-35B-A3B-UD-Q6_K_XL"
 
 MODEL_ALIASES: dict[str, str] = {
     "qwen4": "Qwen4-35B-A3B-UD-Q6_K_XL",
-    "qwen4-mlx": "mlx-community--Qwen4-35B-A3B-oQ6e-mtp",
     "nemochonk": "mlx-community--NemoChonk-Nano-95B-A7B-Preview-oQ4e-mtp",
     "qwen38": "mlx-community--Qwen3.8-27B-4bit",
 }
