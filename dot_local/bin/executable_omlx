@@ -1,0 +1,10 @@
+#!/bin/sh
+set -eu
+
+OMLX_CLI="${OMLX_CLI:-/Applications/oMLX.app/Contents/MacOS/omlx-cli}"
+if [ ! -x "$OMLX_CLI" ]; then
+  echo "omlx: /Applications/oMLX.app not installed (run: brew install --cask omlx)" >&2
+  exit 127
+fi
+
+exec "$OMLX_CLI" "$@"

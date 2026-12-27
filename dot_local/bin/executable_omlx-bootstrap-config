@@ -1,0 +1,153 @@
+#!/usr/bin/env python3
+"""Idempotently merge optimal local-server defaults into oMLX config files."""
+
+from __future__ import annotations
+
+import argparse
+import json
+import os
+import tempfile
+from pathlib import Path
+from typing import Any
+
+DEFAULT_SETTINGS: dict[str, Any] = {
+    "server": {
+        "host": "127.0.0.1",
+        "port": 8000,
+    },
+    "model": {
+        "hide_helper_models": True,
+    },
+    "memory": {
+        "memory_guard_tier": "balanced",
+    },
+    "huggingface": {
+        "hf_cache_enabled": True,
+    },
+    "sampling": {
+        "max_context_window": 131072,
+    },
+    "idle_timeout": {
+        "idle_timeout_seconds": 600,
+    },
+    "auth": {
+        "skip_api_key_verification": True,
+        "allow_unauthenticated_inference": True,
+    },
+    "integrations": {
+        "splash_kv_format": "int8",
+        "splash_activations": "bf16",
+        "splash_ane_prefill": True,
+    },
+}
+
+DEFAULT_MODEL_SETTINGS: dict[str, dict[str, Any]] = {
+    "Qwen4-35B-A3B-UD-Q6_K_XL": {
+        "external_engine": "splash",
+        "is_default": True,
+    },
+    "mlx-community--Qwen4-35B-A3B-oQ6e-mtp": {
+        "trust_remote_code": True,
+        "mtp_enabled": True,
+    },
+    "mlx-community--NemoChonk-Nano-95B-A7B-Preview-oQ4e-mtp": {
+        "mtp_enabled": True,
+    },
+    "incoai--Qwen4-35B-A3B-DFlash2": {
+        "is_hidden": True,
+    },
+    "incoai--Qwen3.8-Flash-Next-DFlash2": {
+        "is_hidden": True,
+    },
+}
+
+
+def load_json_dict(path: Path) -> dict[str, Any]:
+    if not path.exists():
+        return {}
+    raw = json.loads(path.read_text(encoding="utf-8"))
+    if not isinstance(raw, dict):
+        raise ValueError(f"{path}: expected a JSON object")
+    return raw
+
+
+def write_json_atomic(path: Path, data: dict[str, Any]) -> None:
+    path.parent.mkdir(parents=True, exist_ok=True)
+    fd, tmp_name = tempfile.mkstemp(dir=path.parent, prefix=f".{path.name}.", suffix=".tmp")
+    try:
+        with os.fdopen(fd, "w", encoding="utf-8") as handle:
+            json.dump(data, handle, indent=2)
+            handle.write("\n")
+        os.replace(tmp_name, path)
+    except Exception:
+        try:
+            os.unlink(tmp_name)
+        except OSError:
+            pass
+        raise
+
+
+def merge_settings(existing: dict[str, Any], models_dir: Path) -> dict[str, Any]:
+    data: dict[str, Any] = dict(existing)
+    data.setdefault("version", "1.0")
+    for section, updates in DEFAULT_SETTINGS.items():
+        current = data.get(section)
+        merged = dict(current) if isinstance(current, dict) else {}
+        merged.update(updates)
+        data[section] = merged
+
+    model_section = dict(data["model"])
+    model_section["model_dir"] = str(models_dir)
+    if not model_section.get("model_dirs"):
+        model_section["model_dirs"] = [str(models_dir)]
+    data["model"] = model_section
+    return data
+
+
+def merge_model_settings(existing: dict[str, Any]) -> dict[str, Any]:
+    data: dict[str, Any] = dict(existing)
+    data.setdefault("version", 4)
+    current_models = data.get("models")
+    models = dict(current_models) if isinstance(current_models, dict) else {}
+    for model_id, updates in DEFAULT_MODEL_SETTINGS.items():
+        entry = models.get(model_id)
+        merged = dict(entry) if isinstance(entry, dict) else {}
+        merged.update(updates)
+        models[model_id] = merged
+    data["models"] = models
+    return data
+
+
+def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
+    parser = argparse.ArgumentParser(
+        prog="omlx-bootstrap-config",
+        description="Idempotently merge optimal local-server defaults into oMLX config files.",
+    )
+    parser.add_argument(
+        "--base-path",
+        default=str(Path.home() / ".omlx"),
+        help="oMLX base directory (default: ~/.omlx).",
+    )
+    return parser.parse_args(argv)
+
+
+def main(argv: list[str] | None = None) -> int:
+    args = parse_args(argv)
+    base_path = Path(args.base_path).expanduser()
+    models_dir = base_path / "models"
+    base_path.mkdir(parents=True, exist_ok=True)
+    models_dir.mkdir(parents=True, exist_ok=True)
+
+    settings_path = base_path / "settings.json"
+    model_settings_path = base_path / "model_settings.json"
+
+    settings = merge_settings(load_json_dict(settings_path), models_dir)
+    model_settings = merge_model_settings(load_json_dict(model_settings_path))
+
+    write_json_atomic(settings_path, settings)
+    write_json_atomic(model_settings_path, model_settings)
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())
