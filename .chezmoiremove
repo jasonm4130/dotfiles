@@ -48,3 +48,6 @@ Library/LaunchAgents/dev.jasonmatthew.agents-quota-push.plist
 .local/bin/agents-quota-push
 .local/bin/claude-canary
 .local/bin/ships-log-install-cert
+
+# Replaced by dev.jasonmatthew.omlx.plist (single oMLX backend with Splash engine).
+Library/LaunchAgents/dev.jasonmatthew.splash-qwen4.plist

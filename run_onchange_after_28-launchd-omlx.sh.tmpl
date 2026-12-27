@@ -1,0 +1,38 @@
+{{- $omlxCli := or (env "OMLX_CLI") "/Applications/oMLX.app/Contents/MacOS/omlx-cli" -}}
+#!/usr/bin/env bash
+# Reloads when the plist or bootstrap config changes:
+#   plist={{ include "private_Library/private_LaunchAgents/dev.jasonmatthew.omlx.plist.tmpl" | sha256sum }}
+#   bootstrap={{ include "dot_local/bin/executable_omlx-bootstrap-config" | sha256sum }}
+#   binary={{ if stat $omlxCli }}present{{ else }}absent{{ end }}
+set -euo pipefail
+
+OMLX_CLI="${OMLX_CLI:-/Applications/oMLX.app/Contents/MacOS/omlx-cli}"
+PLIST="$HOME/Library/LaunchAgents/dev.jasonmatthew.omlx.plist"
+LEGACY_PLIST="$HOME/Library/LaunchAgents/dev.jasonmatthew.splash-qwen4.plist"
+BOOTSTRAP="$HOME/.local/bin/omlx-bootstrap-config"
+
+# Unload legacy standalone Splash job so port 8000 is free before oMLX starts.
+launchctl bootout "gui/$(id -u)/dev.jasonmatthew.splash-qwen4" 2>/dev/null \
+  || launchctl unload "$LEGACY_PLIST" 2>/dev/null \
+  || true
+
+if [ ! -x "$OMLX_CLI" ]; then
+  echo "⏭  omlx not loaded: $OMLX_CLI not found. Install omlx cask (brew install --cask omlx), then chezmoi apply."
+  exit 0
+fi
+
+if [ ! -f "$PLIST" ]; then
+  echo "⏭  omlx not loaded: $PLIST not deployed yet; chezmoi apply again to deploy it."
+  exit 0
+fi
+
+if [ -x "$BOOTSTRAP" ]; then
+  "$BOOTSTRAP"
+else
+  echo "⚠️  omlx bootstrap helper not executable at $BOOTSTRAP; continuing with existing config." >&2
+fi
+
+echo "🔁 (Re)loading omlx launchd agent"
+launchctl unload "$PLIST" 2>/dev/null || true
+launchctl load -w "$PLIST"
+echo "✅ omlx agent loaded"
