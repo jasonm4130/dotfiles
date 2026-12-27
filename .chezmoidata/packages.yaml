@@ -7,7 +7,6 @@ brew:
   - 1password/tap
   - cirruslabs/cli
   - cloudflare/cloudflare
-  - cometkim/tap
   - getagentseal/codeburn
   - hudochenkov/sshpass
   - incoai/tap
@@ -21,7 +20,6 @@ brew:
   - chezmoi
   - chruby
   - cloudflare/cloudflare/cf-terraforming
-  - cometkim/tap/op-fast
   - getagentseal/codeburn/codeburn
   - cmake
   - direnv
