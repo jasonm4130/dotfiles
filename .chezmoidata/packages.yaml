@@ -99,7 +99,6 @@ brew:
   - visual-studio-code
   - vlc
   - zed
-  - zwift
   mas: []
   vscode:
   - aaron-bond.better-comments
