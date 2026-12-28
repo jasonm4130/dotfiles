@@ -1,23 +1,17 @@
-// Brisbane, live, in pixels. The city from across the river, under the real
-// sun, moon and weather. Click to preview other moments; it drifts back to
-// live by itself.
-//
-// How it draws: the sky and the city are painted in JS and saved as two small
-// PNGs, again only when the light or the weather has changed (every couple of
-// minutes by day). Everything that moves is a handful of vector rectangles on
-// the same pixel grid, redrawn 8 times a second, 4 when the window is not in
-// front, and never while it is hidden.
+// Brisbane, live, in painterly Retina layers. The city from Kangaroo Point
+// under the real sun, moon and weather, with a quiet integrated weather readout.
+// Click to preview other moments; it drifts back to live by itself.
 
-import { View, div, image, PathBuilder } from "gpui-kit";
+import { View, div, image, PathBuilder, Background } from "gpui-kit";
+import { h_flex, v_flex } from "gpui-base";
 import * as fs from "fs/promises";
-import { appHome, checking, nextCommand, settings, theme, window as appWindow } from "herdr";
+import { appHome, checking, nextCommand, settings, window as appWindow } from "herdr";
 import { brisbane, moon, sunTimes } from "./astro.js";
-import { css, drawCity, drawSky, lighting } from "./art.js";
+import { css, lighting } from "./art.js";
 import { Life } from "./life.js";
 import { png } from "./png.js";
-import { CLEAR, PREVIEWS, describe, fromOpenMeteo, scene, stillKey } from "./scene.js";
+import { CLEAR, PREVIEWS, compass, describe, fromOpenMeteo, scene, stillKey } from "./scene.js";
 
-const PX = 1.5; // one art pixel, in logical pixels: three on a Retina screen
 const TICK = 125;
 const PREVIEW_MS = 60000;
 const WEATHER_MS = 600000;
@@ -26,22 +20,55 @@ const DIR = "data/j-brisbane";
 const STORE = "j-brisbane.weather";
 const FEED =
   "https://api.open-meteo.com/v1/forecast?latitude=-27.47&longitude=153.03" +
-  "&current=temperature_2m,precipitation,weather_code,cloud_cover,wind_speed_10m,wind_direction_10m,wind_gusts_10m";
+  "&current=temperature_2m,apparent_temperature,relative_humidity_2m,precipitation,weather_code,cloud_cover,wind_speed_10m,wind_direction_10m,wind_gusts_10m" +
+  "&daily=temperature_2m_max,temperature_2m_min,precipitation_probability_max" +
+  "&timezone=Australia%2FBrisbane&forecast_days=1";
 const MODES = ["live", ...Object.keys(PREVIEWS)];
+const KAPPA = 0.55228475; // cubic Bezier circle approximation
 
 const hhmm = (m) => `${String(Math.floor(m / 60) % 24).padStart(2, "0")}:${String(Math.floor(m % 60)).padStart(2, "0")}`;
 
+function addEllipse(p, cx, cy, rx, ry) {
+  const kx = rx * KAPPA;
+  const ky = ry * KAPPA;
+  p.move_to(cx, cy - ry)
+    .cubic_bezier_to(cx + rx, cy, cx + kx, cy - ry, cx + rx, cy - ky)
+    .cubic_bezier_to(cx, cy + ry, cx + rx, cy + ky, cx + kx, cy + ry)
+    .cubic_bezier_to(cx - rx, cy, cx - kx, cy + ry, cx - rx, cy + ky)
+    .cubic_bezier_to(cx, cy - ry, cx - rx, cy - ky, cx - kx, cy - ry)
+    .close();
+}
+
+function buildOps(p, ops, closed) {
+  for (const op of ops) {
+    if (op.t === "r") {
+      const X = op.x + op.w;
+      const Y = op.y + op.h;
+      p.move_to(op.x, op.y).line_to(X, op.y).line_to(X, Y).line_to(op.x, Y).close();
+    } else if (op.t === "e") {
+      addEllipse(p, op.cx, op.cy, op.rx, op.ry);
+    } else if (op.t === "p" || op.t === "pl") {
+      const pts = op.pts;
+      p.move_to(pts[0][0], pts[0][1]);
+      for (let i = 1; i < pts.length; i++) p.line_to(pts[i][0], pts[i][1]);
+      if (closed && op.t === "p") p.close();
+    } else if (op.t === "l") {
+      p.move_to(op.x0, op.y0).line_to(op.x1, op.y1);
+    }
+  }
+}
+
 export default class Brisbane extends View {
   init(_props, cx) {
-    this.w = 208;
-    this.h = 112;
+    this.w = 312;
+    this.h = 168;
     this.mode = "live";
     this.until = 0;
     this.weather = null;
-    this.seen = 0; // when that weather was read
+    this.seen = 0;
     this.tried = 0;
-    this.still = null; // { key, sky, city, windows, life }
-    this.old = null; // the last pair, kept beneath until the new one is decoded
+    this.still = null;
+    this.old = null;
     this.busy = false;
     this.beat = 0;
     this.start = Date.now();
@@ -58,7 +85,7 @@ export default class Brisbane extends View {
     cx.spawn(async (cx) => {
       await this.sweep().catch((e) => console.warn(`j-brisbane: old pictures kept: ${e}`));
       this.refresh(cx);
-      this.repaint(cx); // the first picture, even if the window is hidden
+      this.repaint(cx);
     });
     cx.spawn(async (cx) => {
       for (;;) {
@@ -77,7 +104,9 @@ export default class Brisbane extends View {
     if (win?.active === false && this.beat & 1) return;
     const now = Date.now();
     if (this.mode !== "live" && now > this.until) this.mode = "live";
-    if (now - this.seen > WEATHER_MS && now - this.tried > WEATHER_MS / 5) this.refresh(cx);
+    const missingDaily = this.weather && this.weather.high === null;
+    const stale = now - this.seen > WEATHER_MS || missingDaily;
+    if (stale && now - this.tried > WEATHER_MS / 5) this.refresh(cx);
     if (!this.busy && this.beat % 4 === 0) this.repaint(cx);
     cx.notify();
   }
@@ -101,7 +130,7 @@ export default class Brisbane extends View {
         const res = await fetch(FEED);
         const data = await res.json();
         if (!data?.current) return;
-        this.weather = fromOpenMeteo(data.current);
+        this.weather = fromOpenMeteo(data);
         this.seen = Date.now();
         localStorage.setItem(STORE, JSON.stringify({ at: this.seen, weather: this.weather }));
         cx.notify();
@@ -116,7 +145,7 @@ export default class Brisbane extends View {
     const dir = `${appHome()}/${DIR}`;
     await fs.mkdir(dir, { recursive: true });
     for (const f of await fs.readdir(dir)) {
-      if (/^[a-z0-9]+-\d+-(sky|city)\.png$/.test(f)) await fs.unlink(`${dir}/${f}`).catch(() => {});
+      if (/^[a-z0-9]+-\d+-(sky|city|bank)\.png$/.test(f)) await fs.unlink(`${dir}/${f}`).catch(() => {});
     }
   }
 
@@ -128,17 +157,33 @@ export default class Brisbane extends View {
     this.busy = true;
     cx.spawn(async (cx) => {
       try {
-        // Each await hands the thread back, so no single stall is long.
+        const { drawSky, drawCity, drawBank } = await import("./art.js");
+        const sc = s.scale ?? 2;
+        const PW = s.W * sc;
+        const PH = s.H * sc;
         const n = `${DIR}/${this.id}-${Date.now()}`;
         const sky = drawSky(s);
-        await fs.writeFile(`${appHome()}/${n}-sky.png`, png(sky.px, s.W, s.H, 3));
+        await fs.writeFile(`${appHome()}/${n}-sky.png`, png(sky.px, PW, PH, 1));
         const { cv, windows } = drawCity(s, sky);
-        await fs.writeFile(`${appHome()}/${n}-city.png`, png(cv.px, s.W, s.H, 3));
+        await fs.writeFile(`${appHome()}/${n}-city.png`, png(cv.px, PW, PH, 1));
+        const bank = drawBank(s);
+        await fs.writeFile(`${appHome()}/${n}-bank.png`, png(bank.px, PW, PH, 1));
         const gone = this.old;
         this.old = this.still;
-        this.still = { key, sky: `${n}-sky.png`, city: `${n}-city.png`, W: s.W, H: s.H, windows, cv, life: null, lifeKey: "" };
+        this.still = {
+          key,
+          sky: `${n}-sky.png`,
+          city: `${n}-city.png`,
+          bank: `${n}-bank.png`,
+          W: s.W,
+          H: s.H,
+          windows,
+          cv,
+          life: null,
+          lifeKey: "",
+        };
         cx.notify();
-        if (gone) for (const f of [gone.sky, gone.city]) await fs.unlink(`${appHome()}/${f}`).catch(() => {});
+        if (gone) for (const f of [gone.sky, gone.city, gone.bank]) await fs.unlink(`${appHome()}/${f}`).catch(() => {});
       } catch (e) {
         console.error(`j-brisbane: ${e}`);
       } finally {
@@ -147,24 +192,84 @@ export default class Brisbane extends View {
     });
   }
 
-  layer(rects) {
+  paintLayer(pass) {
+    const win = globalThis.window;
     const box = div().absolute().inset_0();
-    for (const [c, r] of rects) {
+    if (!pass || !win || typeof win.paint_path !== "function") return box;
+    for (const [c, ops] of pass.fills) {
+      if (!ops.length) continue;
       const p = PathBuilder.fill();
-      for (let i = 0; i < r.length; i += 4) {
-        const x = r[i] * PX;
-        const y = r[i + 1] * PX;
-        const X = x + r[i + 2] * PX;
-        const Y = y + r[i + 3] * PX;
-        p.move_to(x, y).line_to(X, y).line_to(X, Y).line_to(x, Y).close();
+      buildOps(p, ops, true);
+      box.child(div().absolute().inset_0().child(win.paint_path(p.build(), c)));
+    }
+    for (const [wk, byCol] of pass.strokes) {
+      const width = Number(wk);
+      for (const [c, ops] of byCol) {
+        if (!ops.length) continue;
+        const p = PathBuilder.stroke(width);
+        buildOps(p, ops, false);
+        box.child(div().absolute().inset_0().child(win.paint_path(p.build(), c)));
       }
-      box.child(div().absolute().inset_0().child(globalThis.window.paint_path(p.build(), c)));
     }
     return box;
   }
 
   picture(still, which) {
-    return image(still[which]).absolute().left(0).top(0).w(still.W * PX).h(still.H * PX);
+    return image(still[which]).absolute().left(0).top(0).w(still.W).h(still.H);
+  }
+
+  renderHud(s) {
+    const L = lighting(s);
+    const mono = settings().font_family ?? "JetBrains Mono";
+    const scrimTop = L.day > 0.45 ? "#08122266" : L.day > 0.15 ? "#0d0f2056" : "#05071042";
+    const scrimRect = PathBuilder.fill()
+      .move_to(0, 0).line_to(s.W, 0).line_to(s.W, 48).line_to(0, 48).close().build();
+    const scrimBg = Background.linear_gradient(180, scrimTop, "#00000000").color_space("oklab");
+
+    const hasTemp = typeof s.temp === "number" && Number.isFinite(s.temp);
+    const tempStr = hasTemp ? `${Math.round(s.temp)}°` : "—";
+    const condStr = hasTemp ? describe(s) : "Brisbane";
+
+    const parts = [];
+    if (typeof s.high === "number" && typeof s.low === "number") {
+      parts.push(`H ${Math.round(s.high)}° L ${Math.round(s.low)}°`);
+    }
+    const wet = s.rain > 0.05 || (typeof s.rainChance === "number" && s.rainChance >= 20);
+    if (wet && typeof s.rainChance === "number") {
+      parts.push(`${Math.round(s.rainChance)}% rain`);
+    } else if (typeof s.wind === "number") {
+      const dir = compass(s.windDir);
+      parts.push(`${Math.round(s.wind)} km/h${dir ? ` ${dir}` : ""}`);
+    }
+    const meta = parts.join(" · ");
+    const win = globalThis.window;
+
+    return div().absolute().left(0).top(0).w(s.W).h(50)
+      .when(Boolean(win && typeof win.paint_path === "function"), (el) =>
+        el.child(div().absolute().left(0).top(0).w(s.W).h(48).child(win.paint_path(scrimRect, scrimBg)))
+      )
+      .child(
+        h_flex().relative().w_full().px(12).pt(8).justify_between().items_center()
+          .child(
+            h_flex().gap(8).items_baseline()
+              .child(div().text_size(24).font_medium().text_color("#fcfcfa").child(tempStr))
+              .child(
+                v_flex().gap(1)
+                  .child(div().text_size(11).font_medium().text_color("#fcfcfaeb").child(condStr))
+                  .when(meta.length > 0, (el) =>
+                    el.child(div().font_family(mono).text_size(9.5).text_color("#fcfcfac2").child(meta))
+                  )
+              )
+          )
+          .child(
+            this.mode === "live"
+              ? v_flex().items_end().gap(1)
+                  .child(div().text_size(9.5).text_color("#fcfcfab0").child("Brisbane"))
+                  .child(div().font_family(mono).text_size(9.5).text_color("#fcfcfa99").child(hhmm(brisbane(Date.now()).min)))
+              : h_flex().px(6).py(2).rounded(6).bg("#14121a94")
+                  .child(div().text_size(9.5).font_medium().text_color("#fcfcfad8").child(this.mode))
+          )
+      );
   }
 
   tip() {
@@ -172,35 +277,48 @@ export default class Brisbane extends View {
     const key = `${Math.floor(now / 60000)}|${this.mode}|${this.seen}`;
     if (this.tipKey === key) return this.tipText;
     this.tipKey = key;
+    const s = this.now();
     const m = moon(now);
     const { rise, set } = sunTimes(now);
-    const w = this.weather;
-    const fresh = w && now - this.seen < STALE_MS;
-    const report = fresh ? `${w.temp === null ? "" : `${Math.round(w.temp)}° · `}${describe(w)} · wind ${Math.round(w.wind)} km/h` : "Weather unavailable";
-    const mode = this.mode === "live" ? "Live. Click to preview" : `Preview: ${this.mode}. Click for the next`;
-    this.tipText = `Brisbane ${hhmm(brisbane(now).min)} · ${report}\nSun ${hhmm(rise)} to ${hhmm(set)} · ${m.name} ${Math.round(m.illum * 100)}%\n${mode}`;
+    const fresh = this.mode !== "live" || (this.weather && now - this.seen < STALE_MS);
+    let report = "Weather unavailable";
+    if (fresh) {
+      const bits = [];
+      if (typeof s.temp === "number") bits.push(`${Math.round(s.temp)}°`);
+      if (typeof s.feelsLike === "number") bits.push(`feels ${Math.round(s.feelsLike)}°`);
+      bits.push(describe(s));
+      const detail = [];
+      if (typeof s.high === "number" && typeof s.low === "number") detail.push(`H ${Math.round(s.high)}° / L ${Math.round(s.low)}°`);
+      if (typeof s.humidity === "number") detail.push(`RH ${Math.round(s.humidity)}%`);
+      if (typeof s.rainChance === "number") detail.push(`rain ${Math.round(s.rainChance)}%`);
+      const dir = compass(s.windDir);
+      const gust = typeof s.gust === "number" && s.gust > s.wind + 4 ? ` (gust ${Math.round(s.gust)})` : "";
+      detail.push(`wind ${Math.round(s.wind)} km/h${dir ? ` ${dir}` : ""}${gust}`);
+      report = `${bits.join(" · ")}\n${detail.join(" · ")}`;
+    }
+    const mode = this.mode === "live" ? "Live · click to preview" : `Preview: ${this.mode} · click for next`;
+    this.tipText = `Brisbane ${hhmm(brisbane(now).min)} · ${report}\nSun ${hhmm(rise)}–${hhmm(set)} · ${m.name} ${Math.round(m.illum * 100)}%\n${mode}`;
     return this.tipText;
   }
 
   render() {
     const s = this.now();
-    const root = div().id("root").relative().size_full().overflow_hidden().cursor_pointer()
+    const root = div().id("root").relative().size_full().rounded(11).overflow_hidden().cursor_pointer()
       .bg(css(lighting(s).stops[2]))
       .tooltip(this.tip())
       .on_size_change((size, cx) => {
         const zoom = settings().zoom || 1;
-        const w = Math.max(80, Math.min(480, Math.ceil(size.width / zoom / PX - 0.01)));
-        const h = Math.max(60, Math.min(160, Math.ceil(size.height / zoom / PX - 0.01)));
-        if (w === this.w && h === this.h) return;
+        const w = Math.max(160, Math.min(640, Math.round(size.width / zoom)));
+        const h = Math.max(96, Math.min(260, Math.round(size.height / zoom)));
+        if (Math.abs(w - this.w) < 2 && Math.abs(h - this.h) < 2) return;
         this.w = w;
         this.h = h;
         cx.notify();
       })
       .on_click((_e, cx) => this.go(MODES[(MODES.indexOf(this.mode) + 1) % MODES.length], cx));
     const still = this.still;
-    if (!still) return root;
+    if (!still) return root.child(this.renderHud(s));
 
-    // The moving layer matches the picture on screen, not one still to come.
     if (still.W === s.W && still.H === s.H && (still.key === stillKey(s) || !still.life)) {
       const k = `${s.wind}|${s.windDir}|${s.fireworks}|${s.fog}`;
       if (!still.life || still.lifeKey !== k) {
@@ -211,24 +329,16 @@ export default class Brisbane extends View {
     const t = (Date.now() - this.start) / 1000 + 20;
     const moving = still.life?.draw(t, still.windows);
     const old = this.old;
-    const corner = theme().chrome ?? "#221f22";
     return root
       .when(old !== null, (el) => el.child(this.picture(old, "sky")))
       .child(this.picture(still, "sky"))
-      .when(Boolean(moving), (el) => el.child(this.layer(moving.back)))
+      .when(Boolean(moving), (el) => el.child(this.paintLayer(moving.sky)))
       .when(old !== null, (el) => el.child(this.picture(old, "city")))
       .child(this.picture(still, "city"))
-      .when(Boolean(moving), (el) => el.child(this.layer(moving.front)))
-      .child(this.corners(corner));
-  }
-
-  /** The card's rounded corners, in pixels like everything else. */
-  corners(c) {
-    const { w, h } = this;
-    const r = [];
-    [5, 3, 2, 1, 1].forEach((n, i) => {
-      r.push(0, i, n, 1, w - n, i, n, 1, 0, h - 1 - i, n, 1, w - n, h - 1 - i, n, 1);
-    });
-    return this.layer([[c, r]]);
+      .when(Boolean(moving), (el) => el.child(this.paintLayer(moving.river)))
+      .when(old !== null, (el) => el.child(this.picture(old, "bank")))
+      .child(this.picture(still, "bank"))
+      .when(Boolean(moving), (el) => el.child(this.paintLayer(moving.atmos)))
+      .child(this.renderHud(s));
   }
 }
