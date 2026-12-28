@@ -1,121 +1,96 @@
-// Everything that moves. `Life.draw(t)` returns two lists of rectangles by
-// colour: `back` goes between the sky and the city, `front` over the city.
-// Motion is a function of time wherever it can be, so skipped ticks (a hidden
-// window) cost nothing and nothing piles up.
+// Smooth vector animation layer emitted in logical card coordinates (0..W, 0..H).
+// Returns three depth passes for hardware-accelerated GPUI path rendering:
+//   sky    — between sky.png and city.png (volumetric clouds, birds/bats, plane, fireworks, lightning)
+//   river  — between city.png and bank.png (window twinkle, wheel, bridge LEDs, traffic, glints, boats)
+//   atmos  — over bank.png, below HUD (mist, falling blossoms, ibis/possum, rain streaks, splashes, flash)
 
-import { BRIDGE, blossom, chord, clamp, css, hash, hex, lighting, mix, originX, waterY } from "./art.js";
+import { BRIDGE, blossom, chord, clamp, css, hash, hex, lighting, mixOklab, originX, waterY } from "./art.js";
 
-class Ink {
-  constructor(W, H) {
-    this.W = W;
-    this.H = H;
-    this.by = new Map();
-  }
-  rect(x, y, w, h, c, a = 1) {
-    x = Math.round(x);
-    y = Math.round(y);
-    if (x < 0) (w += x), (x = 0);
-    if (y < 0) (h += y), (y = 0);
-    w = Math.min(w, this.W - x);
-    h = Math.min(h, this.H - y);
-    if (w <= 0 || h <= 0 || a <= 0.02) return;
-    if (this.mask) {
-      // Behind the near bank: keep only the runs it does not cover.
-      const mask = this.mask;
-      this.mask = null;
-      for (let j = y; j < y + h; j++) {
-        for (let i = x; i < x + w; i++) {
-          const from = i;
-          while (i < x + w && !mask[j * this.W + i]) i++;
-          if (i > from) this.rect(from, j, i - from, 1, c, a);
-        }
-      }
-      this.mask = mask;
-      return;
-    }
-    // Eight levels of alpha keep the number of colours, so of paths, small.
-    const key = a >= 0.97 ? c : c + Math.round(Math.max(1, Math.round(a * 8)) * 31.8).toString(16).padStart(2, "0");
-    const list = this.by.get(key);
-    if (list) list.push(x, y, w, h);
-    else this.by.set(key, [x, y, w, h]);
-  }
-  dot(x, y, c, a = 1) {
-    this.rect(x, y, 1, 1, c, a);
-  }
-}
-
-const SPRITES = {
-  citycat: [
-    ".....WWWWWWWWWWWWW......",
-    "....WgWgWgWgWgWgWgW.....",
-    "..BBBBBBBBBBBBBBBBBBB...",
-    ".WgWgWgWgWgWgWgWgWggWW..",
-    "YYYYYYYYYYYYYYYYYYYYYYYW",
-    ".WWWWWWWWWWWWWWWWWWWWWW.",
-    "...kkkkkkk....kkkkkkk...",
-  ],
-  queen: [
-    ".........k..k.................",
-    ".........k..k.................",
-    "......lWlWlWlWlWlWlWl.........",
-    "......WgWgWgWgWgWgWgW.........",
-    ".RRR.lWlWlWlWlWlWlWlWlWl......",
-    "RrRrRWgWgWgWgWgWgWgWgWgWg.....",
-    "RRrRRWWWWWWWWWWWWWWWWWWWWWWW..",
-    "RrRrRRRRRRRRRRRRRRRRRRRRRRRRRR",
-    ".RRR.WWWWWWWWWWWWWWWWWWWWWWWW.",
-  ],
-  ferry: ["...RRRRRRRR...", "..WgWgWgWgWg..", ".WWWWWWWWWWWW.", "RRRRRRRRRRRRRR", ".kkkkkkkkkkkk."],
-  sail: ["....W...", "....WW..", "...WWW..", "..WWWWW.", ".WWWWWW.", "....k...", "BBBBBBBB", ".WWWWWW."],
-  kayak: ["...O...O..", "..kOk.kOk.", "YYYYYYYYYY"],
-  ibis: ["..kk.....", ".k.k.....", "k..kk....", "k...wwww.", "....wwwwk", ".....ww..", ".....k.k.", ".....k.k."],
-  ibisPeck: [".........", ".........", "....wwww.", "..kkwwwwk", ".kk..ww..", ".k...k.k.", "k....k.k.", "k....k.k."],
-  possum: [".s......", "sss...s.", "seesss.s", "psssssss", ".s.s.s.."],
+const rgba = (c, a = 1) => {
+  const aa = clamp(a);
+  if (aa >= 0.985) return c;
+  const q = Math.round(Math.max(1, Math.round(aa * 16)) * 15.9375);
+  return c + q.toString(16).padStart(2, "0");
 };
-const INK = { W: "#f7fafb", g: "#4d7f9c", B: "#1f6fd0", Y: "#ffd23f", k: "#26282e", R: "#c23a35", r: "#7d211f", O: "#ff8f3a", w: "#f4f1ea", l: "#fff1c0", s: "#8d8890", e: "#fff6b0", p: "#e89aa6" };
 
-/** Cloud silhouettes: a few overlapping puffs on a flat base, cut into runs. */
-function puff(seed) {
-  const w = 20 + Math.floor(hash(seed, 1) * 34);
-  const n = 3 + Math.floor(hash(seed, 2) * 3);
-  const top = new Array(w).fill(0);
-  for (let k = 0; k < n; k++) {
-    const edge = Math.abs((k + 0.5) / n - 0.5) * 2;
-    const r = Math.min(w / 3, 3.5 + (1 - edge * 0.6) * (3 + hash(seed, 10 + k) * 6));
-    const c = r + (w - 2 * r) * ((k + 0.3 + hash(seed, 20 + k) * 0.4) / n);
-    for (let x = 0; x < w; x++) {
-      const d = (x - c) / (r * 1.25);
-      if (d * d < 1) top[x] = Math.max(top[x], Math.round(r * Math.sqrt(1 - d * d)));
-    }
+class Pass {
+  constructor() {
+    this.fills = new Map(); // hex8 -> op[]
+    this.strokes = new Map(); // widthKey -> Map<hex8, op[]>
   }
-  const runs = []; // x, y (up from the base), length, tone
-  const peak = Math.max(...top);
-  for (let y = 0; y < peak; y++) {
-    let start = 0;
-    let tone = -1;
-    for (let x = 0; x <= w; x++) {
-      let here = -1;
-      if (x < w && top[x] > y) {
-        const depth = top[x] - y;
-        const f = y / peak + (hash(seed + (x >> 1), y >> 1) - 0.5) * 0.18;
-        here = depth <= 1 || f > 0.62 ? 0 : f < 0.24 ? 2 : 1;
-      }
-      if (here !== tone) {
-        if (tone >= 0) runs.push([start, y, x - start, tone]);
-        start = x;
-        tone = here;
-      }
+
+  _f(c, a) {
+    if (a <= 0.015) return null;
+    const key = rgba(c, a);
+    let list = this.fills.get(key);
+    if (!list) {
+      list = [];
+      this.fills.set(key, list);
     }
+    return list;
   }
-  return { w, runs };
+
+  _s(w, c, a) {
+    if (a <= 0.015 || w <= 0) return null;
+    const wk = w.toFixed(1);
+    let byCol = this.strokes.get(wk);
+    if (!byCol) {
+      byCol = new Map();
+      this.strokes.set(wk, byCol);
+    }
+    const key = rgba(c, a);
+    let list = byCol.get(key);
+    if (!list) {
+      list = [];
+      byCol.set(key, list);
+    }
+    return list;
+  }
+
+  rect(x, y, w, h, c, a = 1) {
+    if (w <= 0 || h <= 0) return;
+    const list = this._f(c, a);
+    if (list) list.push({ t: "r", x, y, w, h });
+  }
+
+  ellipse(cx, cy, rx, ry, c, a = 1) {
+    if (rx <= 0 || ry <= 0) return;
+    const list = this._f(c, a);
+    if (list) list.push({ t: "e", cx, cy, rx, ry });
+  }
+
+  circle(cx, cy, r, c, a = 1) {
+    this.ellipse(cx, cy, r, r, c, a);
+  }
+
+  poly(pts, c, a = 1) {
+    if (pts.length < 3) return;
+    const list = this._f(c, a);
+    if (list) list.push({ t: "p", pts });
+  }
+
+  cloud(cx, cy, w, h, lobes, c, a = 1) {
+    const list = this._f(c, a);
+    if (list) list.push({ t: "c", cx, cy, w, h, lobes });
+  }
+
+  line(x0, y0, x1, y1, w, c, a = 1) {
+    const list = this._s(w, c, a);
+    if (list) list.push({ t: "l", x0, y0, x1, y1 });
+  }
+
+  polyline(pts, w, c, a = 1) {
+    if (pts.length < 2) return;
+    const list = this._s(w, c, a);
+    if (list) list.push({ t: "pl", pts });
+  }
+
+  strokeEllipse(cx, cy, rx, ry, w, c, a = 1) {
+    if (rx <= 0 || ry <= 0) return;
+    const list = this._s(w, c, a);
+    if (list) list.push({ t: "e", cx, cy, rx, ry });
+  }
 }
-const PUFFS = Array.from({ length: 12 }, (_, i) => puff(i * 17 + 3));
-
-const STARS = Array.from({ length: 74 }, (_, i) => ({ x: hash(i, 101), y: hash(i, 102) ** 1.3, m: hash(i, 103), p: hash(i, 104) * 7 }));
-// Crux and the Pointers, as offsets in art pixels.
-const CRUX = [[0, 0, 1], [1, 9, 1], [-4, 4, 1], [4, 3, 0.8], [2, 6, 0.45], [-13, 9, 1], [-9, 8, 0.9]];
-
-const s0 = (L, s) => (s.storm ? L.stops[0].map((v) => v * 0.7) : L.stops[0].map((v) => v * 0.78));
 
 export class Life {
   constructor(scene, city) {
@@ -129,441 +104,429 @@ export class Life {
     this.wy = waterY(scene.H);
     this.ox = originX(scene.W);
     const L = this.L;
-    const tint = (c, floor = 0.2) => css(hex(c).map((v, i) => v * Math.max(floor, L.light[i])));
-    this.tint = tint;
-    const white = mix(L.stops[4], [255, 255, 255], 0.62 * L.day).map((v, i) => v * Math.min(1, L.light[i] + 0.12));
-    const g = L.gloom;
-    this.cloudInk = [
-      css(mix(white, L.stops[3], g * 0.45)),
-      css(mix(mix(white, L.stops[3], 0.4), L.stops[2], g * 0.4)),
-      css(mix(mix(white, L.stops[2], 0.68), L.stops[1], 0.15 + g * 0.35)),
-    ];
-    this.lid = [0.62, 0.4, 0.2].map((k) => css(mix(L.stops[1], s0(L, scene), k)));
-    this.sprite = {};
-    for (const k of Object.keys(INK)) this.sprite[k] = tint(INK[k], 0.3);
-    if (L.lamps > 0.2) {
-      this.sprite.g = css(mix(hex(this.sprite.g), hex("#ffdf94"), L.lamps));
-      this.sprite.l = "#ffe9a6";
-    }
-    this.sprite.e = "#fff6b0";
-    this.petal = tint(blossom(scene.month)[1]);
-    this.foam = css(mix(L.stops[4], [255, 255, 255], 0.45 * L.day + 0.1).map((v, i) => v * Math.min(1, L.light[i] + 0.25)));
-    // The river's moving glints take their colour from the painted river.
+
+    this.foam = css(mixOklab(L.stops[4], hex("#ffffff"), 0.52 * L.day + 0.14));
+    this.petal = css(hex(blossom(scene.month)[1]).map((v, i) => v * Math.max(0.28, L.light[i])));
+    this.tint = (c, floor = 0.26) => css(hex(c).map((v, i) => v * Math.max(floor, L.light[i])));
+
     this.glints = [];
-    const n = Math.round((scene.W * (scene.H - this.wy)) / 42);
+    const n = Math.round((scene.W * (scene.H - this.wy)) / 240);
     for (let i = 0; i < n; i++) {
-      const y = this.wy + 2 + Math.floor(hash(i, 31) ** 1.15 * (scene.H - this.wy - 2));
-      const x = Math.floor(hash(i, 32) * scene.W);
-      const c = city?.get(x, y) ?? L.stops[2];
-      const up = city?.get(x, Math.max(this.wy + 1, y - 3)) ?? c;
-      const q = mix(up, hash(i, 35) > 0.45 ? L.stops[4] : L.stops[0], 0.16 + 0.12 * L.day).map((v) => Math.min(255, Math.round(v / 20) * 20));
-      this.glints.push({ x, y, w: 2 + Math.floor(hash(i, 33) * (2 + ((y - this.wy) / 34) * 6)), c: css(q), p: hash(i, 34) * 6.28 });
+      const f = hash(i, 31) ** 1.15;
+      const y = this.wy + 3 + f * (scene.H - this.wy - 5);
+      const x = hash(i, 32) * scene.W;
+      const w = 6 + hash(i, 33) * (8 + f * 18);
+      const base = hash(i, 35) > 0.4 ? L.stops[4] : L.stops[2];
+      this.glints.push({ x, y, w, h: 0.7 + f * 0.7, c: css(mixOklab(base, hex("#ffffff"), 0.22 * L.day)), p: hash(i, 34) * 6.28 });
     }
   }
 
   draw(t, windows = []) {
-    const { s } = this;
-    const back = new Ink(s.W, s.H);
-    const front = new Ink(s.W, s.H);
-    this.stars(back, t);
-    this.clouds(back, t);
-    this.flyers(back, t);
-    if (s.fireworks) this.fireworks(back, front, t);
-    const flash = s.storm ? this.lightning(back, t) : 0;
-    this.traffic(front, t);
-    front.mask = this.city?.near ?? null;
-    this.lights(front, t, windows);
-    this.water(front, t);
-    this.boats(front, t);
-    front.mask = null;
-    this.bank(front, t);
-    if (s.fog > 0.05) this.mist(front, t);
-    if (s.rain > 0.02) this.rainfall(front, t);
-    if (flash) front.rect(0, 0, s.W, s.H, "#dfe8ff", flash);
-    return { back: back.by, front: front.by };
+    const sky = new Pass();
+    const river = new Pass();
+    const atmos = new Pass();
+
+    this.clouds(sky, t);
+    this.flyers(sky, t);
+    if (this.s.fireworks) this.fireworks(sky, river, t);
+    const flash = this.s.storm ? this.lightning(sky, t) : 0;
+
+    this.lights(river, t, windows);
+    this.traffic(river, t);
+    this.water(river, t);
+    this.boats(river, t);
+
+    this.bankLife(atmos, t);
+    if (this.s.fog > 0.05) this.mist(atmos, t);
+    if (this.s.rain > 0.02) this.rainfall(atmos, t);
+    if (flash > 0.01) atmos.rect(0, 0, this.s.W, this.s.H, "#dce8ff", flash);
+
+    return { sky, river, atmos };
   }
 
-  stars(ink, t) {
+  clouds() {
+    // Cloudscape is rendered smoothly with volumetric fBM lighting in art.js.
+  }
+
+  flyers(pass, t) {
     const { s, L } = this;
-    const v = clamp((-s.alt - 5) / 9) * clamp(1.05 - s.cloud * 1.1);
-    if (v < 0.05) return;
-    const h = this.wy - 12;
-    for (const a of STARS) {
-      const tw = 0.62 + 0.38 * Math.sin(t * (0.8 + a.m * 1.6) + a.p);
-      ink.dot(a.x * s.W, a.y * h, a.m > 0.75 ? "#ffe9c9" : "#dfe8ff", v * tw * (0.35 + a.m * 0.65));
+    if (s.storm || s.rain > 0.55) return;
+    if (s.alt < 2 && s.alt > -10) {
+      // Dusk/dawn flying foxes streaming across the sky.
+      const c = css(mixOklab(L.stops[0], hex("#0c0a16"), 0.8));
+      for (let i = 0; i < 16; i++) {
+        const span = s.W + 120;
+        const x = (hash(i, 61) * span + t * (9 + hash(i, 62) * 3.4)) % span - 40;
+        const y = 30 + hash(i, 63) * 30 + Math.sin(t * 1.1 + i) * 2.2;
+        const flap = Math.sin(t * 7.2 + i * 1.9) * 1.6;
+        pass.polyline(
+          [
+            [x - 2.9, y + flap],
+            [x - 1.2, y - 0.5 + flap * 0.2],
+            [x, y],
+            [x + 1.2, y - 0.5 + flap * 0.2],
+            [x + 2.9, y + flap],
+          ],
+          0.65,
+          c,
+          0.68,
+        );
+      }
+    } else if (s.alt >= 2) {
+      // Graceful daytime bird formation.
+      const span = 210;
+      const lead = ((t * 10) % (s.W + span)) - 30;
+      const y0 = 36 + 14 * hash(Math.floor((t * 10) / (s.W + span)), 3);
+      const wing = this.tint("#3b434d", 0.35);
+      for (let i = 0; i < 5; i++) {
+        const x = lead - Math.abs(i - 2) * 7.5;
+        const y = y0 + (i - 2) * 3.8 + Math.sin(t * 1.5 + i) * 1.1;
+        const flap = Math.sin(t * 5.4 + i * 0.9) * 1.3;
+        pass.polyline(
+          [
+            [x - 2.8, y + flap],
+            [x, y - 0.2],
+            [x + 2.8, y + flap],
+          ],
+          0.65,
+          wing,
+          0.62,
+        );
+      }
     }
-    const cx = this.ox + 176;
-    CRUX.forEach(([x, y, m], i) => ink.dot(cx + x, 14 + y, "#ffffff", v * m * (0.86 + 0.14 * Math.sin(t * 1.7 + i))));
-    const every = 47;
+
+    // Distant approach aircraft with soft contrail or night nav strobes.
+    const u = (t + 40) % 130;
+    if (u < 34 && s.cloud < 0.85) {
+      const x = s.W + 12 - u * ((s.W + 30) / 34);
+      const y = 20 + u * 0.36;
+      if (L.day > 0.35) {
+        pass.line(x + 6, y, x + 38, y, 1.0, "#ffffff", 0.28);
+        pass.line(x, y, x + 6, y, 1.4, this.tint("#ffffff"), 0.9);
+      } else {
+        pass.circle(x, y, 0.9, "#ffffff", 0.9);
+        const blink = Math.sin(t * 6.5) > 0.35;
+        if (blink) pass.circle(x + 4, y, 1.0, "#ff4b4b", 0.9);
+        else pass.circle(x + 5, y, 0.85, "#5dff9b", 0.7);
+      }
+    }
+  }
+
+  lightning(pass, t) {
+    const every = 5.4;
     const k = Math.floor(t / every);
-    const u = (t % every) / 0.9;
-    if (u < 1 && L.day < 0.1) {
-      const x = s.W * (0.15 + hash(k, 7) * 0.6);
-      const y = 4 + hash(k, 8) * 14;
-      for (let i = 0; i < 9; i++) ink.dot(x + u * 34 - i * 1.6, y + u * 13 - i * 0.6, "#ffffff", v * (1 - i / 9) * (1 - u * 0.5));
+    const u = t - k * every - hash(k, 71) * 3.2;
+    if (u < 0 || u > 0.62) return 0;
+    if (u < 0.38) {
+      let x = this.s.W * (0.18 + hash(k, 72) * 0.68);
+      const pts = [[x, 0]];
+      const steps = 14;
+      for (let i = 1; i <= steps; i++) {
+        x += (hash(k * 131 + i, 73) - 0.5) * 18;
+        pts.push([x, (this.wy * i) / steps]);
+        if (hash(k * 131 + i, 74) > 0.78) {
+          const bDir = hash(k, i) > 0.5 ? 1 : -1;
+          pass.polyline(
+            [
+              [x, (this.wy * i) / steps],
+              [x + bDir * 10, (this.wy * i) / steps + 11],
+              [x + bDir * 16, (this.wy * i) / steps + 20],
+            ],
+            1.1,
+            "#e4dcff",
+            0.65,
+          );
+        }
+      }
+      pass.polyline(pts, 4.6, "#a89cff", 0.25);
+      pass.polyline(pts, 2.2, "#d8d0ff", 0.55);
+      pass.polyline(pts, 1.0, "#ffffff", 0.95);
     }
+    return u < 0.12 ? 0.28 : u > 0.24 && u < 0.36 ? 0.16 : 0.05;
   }
 
-  clouds(ink, t) {
-    const { s } = this;
-    const n = Math.round(clamp(s.cloud * 1.05) * 10);
-    if (s.cloud > 0.75) this.ceiling(ink, t);
-    // Looking south-west over the river, an easterly pushes clouds to the right.
-    const dir = Math.sin((s.windDir * Math.PI) / 180) >= 0 ? 1 : -1;
-    for (let i = 0; i < n; i++) {
-      const p = PUFFS[i % PUFFS.length];
-      const far = hash(i, 51);
-      const span = s.W + 70;
-      const v = (0.25 + s.wind / 26) * (0.55 + far * 0.75) * dir;
-      const x = ((((hash(i, 52) * span + v * t) % span) + span) % span) - 62;
-      const y = 13 + far * (this.wy * 0.42);
-      const a = s.alt < -6 ? 0.62 : 0.9;
-      for (const [rx, ry, len, tone] of p.runs) ink.rect(x + rx, y - ry, len, 1, this.cloudInk[tone], a);
-    }
-  }
-
-  /** Overcast: a low, lumpy lid of cloud rolling along the top of the card. */
-  ceiling(ink, t) {
-    const { s } = this;
-    const dir = Math.sin((s.windDir * Math.PI) / 180) >= 0 ? 1 : -1;
-    for (let k = 2; k >= 0; k--) {
-      const off = Math.floor(t * dir * (0.5 + s.wind / 24) * (1 - k * 0.25));
-      let x0 = 0;
-      let was = -1;
-      for (let x = 0; x <= s.W; x++) {
-        const u = x - off + k * 57;
-        const h = x === s.W ? -1 : Math.round(3 + k * 5 + 3.2 * Math.abs(Math.sin(u * 0.083)) + 2.4 * Math.abs(Math.sin(u * 0.19 + k)));
-        if (h !== was) {
-          if (was > 0) ink.rect(x0, 0, x - x0, was, this.lid[k]);
-          x0 = x;
-          was = h;
+  fireworks(sky, river, t) {
+    const cols = ["#ff6188", "#ffd866", "#78f0a4", "#78dce8", "#c29dff", "#fff7e0", "#ff9e5e"];
+    for (let i = 0; i < 6; i++) {
+      const every = 2.8 + hash(i, 81) * 0.9;
+      const at = t + i * 0.85;
+      const k = Math.floor(at / every);
+      const u = (at % every) / every;
+      const cx = this.ox + 42 + hash(k, 82 + i) * 230;
+      const cy = 22 + hash(k, 92 + i) * 34;
+      const col = cols[Math.floor(hash(k, 83 + i) * cols.length)];
+      if (u < 0.26) {
+        const y = this.wy - 16 - (this.wy - 16 - cy) * (u / 0.26);
+        sky.line(cx, y + 6, cx, y, 1.1, "#ffeab0", 0.78);
+        continue;
+      }
+      const v = (u - 0.26) / 0.74;
+      const R = (15 + hash(k, 84) * 14) * (1 - (1 - v) ** 3);
+      const fade = (1 - v * v) * 0.95;
+      sky.circle(cx, cy, R * 0.55, col, fade * 0.16);
+      for (let j = 0; j < 24; j++) {
+        const a = (j / 24) * 6.283 + k;
+        const inner = R * (j % 3 === 0 ? 0.42 : 0.74);
+        const drop = v * v * 9;
+        const x0 = cx + Math.cos(a) * inner;
+        const y0 = cy + Math.sin(a) * inner * 0.88 + drop * 0.7;
+        const x1 = cx + Math.cos(a) * R;
+        const y1 = cy + Math.sin(a) * R * 0.88 + drop;
+        sky.line(x0, y0, x1, y1, j % 3 === 0 ? 1.1 : 0.85, j % 4 === 0 ? "#ffffff" : col, fade);
+        if (j % 4 === 0 && y1 < this.wy) {
+          river.ellipse(x1, this.wy + 3 + (this.wy - y1) * 0.45, 3.2, 0.8, col, fade * 0.28);
         }
       }
     }
   }
 
-  flyers(ink, t) {
-    const { s, L } = this;
-    if (s.storm || s.rain > 0.5) return;
-    if (s.alt < 1.5 && s.alt > -11) {
-      // Dusk and dawn: the flying foxes leave (or come home) in a long stream.
-      const c = css(mix(L.stops[0], [10, 8, 18], 0.75));
-      for (let i = 0; i < 26; i++) {
-        const span = s.W + 90;
-        const x = (hash(i, 61) * span + t * (5 + hash(i, 62) * 2.2)) % span - 30;
-        const y = 14 + hash(i, 63) * 26 + Math.sin(t * 0.9 + i) * 1.6;
-        const up = Math.floor(t * 4 + i * 1.7) & 1;
-        ink.dot(x, y, c);
-        ink.dot(x - 1, y - up, c);
-        ink.dot(x + 1, y - up, c);
-        if (hash(i, 64) > 0.5) (ink.dot(x - 2, y - up + 1, c), ink.dot(x + 2, y - up + 1, c));
-      }
-    } else if (s.alt >= 1.5) {
-      const span = 150;
-      const lead = ((t * 6.5) % (s.W + span)) - 20;
-      const c = this.tint("#f8f8f4");
-      const wing = this.tint("#3b4048");
-      const y0 = 20 + 9 * hash(Math.floor((t * 6.5) / (s.W + span)), 3);
-      for (let i = 0; i < 5; i++) {
-        const x = lead - Math.abs(i - 2) * 5;
-        const y = y0 + (i - 2) * 3 + Math.sin(t * 1.3 + i) * 0.8;
-        const f = Math.floor(t * 3.4 + i * 0.6) & 1;
-        ink.rect(x, y, 2, 1, c);
-        ink.dot(x - 1, y + (f ? -1 : 1), wing);
-        ink.dot(x + 2, y + (f ? -1 : 1), wing);
-      }
-    }
-    // A plane on approach every couple of minutes.
-    const u = (t + 40) % 130;
-    if (u < 34 && s.cloud < 0.85) {
-      const x = s.W + 6 - u * ((s.W + 20) / 34);
-      const y = 9 + u * 0.35;
-      if (L.day > 0.35) {
-        ink.rect(x, y, 6, 1, this.tint("#ffffff"));
-        ink.dot(x + 5, y - 1, "#e0312f");
-        ink.dot(x + 2, y + 1, this.tint("#b8c4cc"));
-        for (let i = 0; i < 16; i++) ink.dot(x + 8 + i * 1.3, y, "#ffffff", 0.45 * (1 - i / 16));
-      } else {
-        ink.dot(x, y, "#ffffff");
-        if (Math.floor(t * 2) & 1) ink.dot(x + 3, y, "#ff4a4a");
-        else ink.dot(x + 4, y, "#5dff9b");
-      }
-    }
-  }
-
-  lightning(ink, t) {
-    const every = 5.5;
-    const k = Math.floor(t / every);
-    const u = t - k * every - hash(k, 71) * 3.4;
-    if (u < 0 || u > 0.62) return 0;
-    if (u < 0.4) {
-      let x = this.s.W * (0.1 + hash(k, 72) * 0.8);
-      for (let y = 6; y < this.wy; y++) {
-        const j = hash(k * 131 + y, 73);
-        const step = j > 0.62 ? 1 : j < 0.38 ? -1 : 0;
-        x += step * (j > 0.9 || j < 0.1 ? 2 : 1);
-        ink.rect(x, y, 2, 1, "#f4f0ff");
-        ink.rect(x - 1, y, 4, 1, "#a99bff", 0.3);
-        if (j > 0.93) for (let b = 1; b < 9; b++) ink.dot(x + b * (j > 0.965 ? 1 : -1), y + b, "#d9d2ff", 0.8);
-      }
-    }
-    return u < 0.13 ? 0.5 : u > 0.25 && u < 0.38 ? 0.28 : u < 0.62 ? 0.08 : 0;
-  }
-
-  fireworks(back, front, t) {
-    const C = ["#ff5b7f", "#ffd866", "#7cf29a", "#78dce8", "#c79bff", "#ffffff", "#ff9a4d"];
-    for (let i = 0; i < 6; i++) {
-      const every = 2.6 + hash(i, 81);
-      const at = t + i * 0.77;
-      const k = Math.floor(at / every);
-      const u = (at % every) / every;
-      const x = this.ox + 24 + hash(k, 82 + i) * 160;
-      const y = 10 + hash(k, 92 + i) * 24;
-      const c = C[Math.floor(hash(k, 83 + i) * C.length)];
-      if (u < 0.28) {
-        const h = this.wy - 10 - (this.wy - 10 - y) * (u / 0.28);
-        for (let j = 0; j < 4; j++) back.dot(x, h + j, "#ffe9b0", 1 - j / 4);
-        continue;
-      }
-      const v = (u - 0.28) / 0.72;
-      const R = (9 + hash(k, 84) * 8) * (1 - (1 - v) ** 3);
-      const fade = 1 - v * v;
-      for (let j = 0; j < 30; j++) {
-        const a = (j / 30) * 6.283 + k;
-        const r = R * (j % 3 === 0 ? 0.55 : 1);
-        const px = x + Math.cos(a) * r;
-        const py = y + Math.sin(a) * r * 0.92 + v * v * 6;
-        back.dot(px, py, j % 3 === 0 ? "#ffffff" : c, fade * (hash(j, Math.floor(t * 8)) > 0.25 ? 1 : 0.4));
-        if (j % 4 === 0 && py < this.wy) front.rect(px - 1, this.wy + 2 + (this.wy - py) / 1.9, 3, 1, c, fade * 0.4);
-      }
-    }
-  }
-
-  lights(ink, t, windows) {
+  lights(pass, t, windows) {
     const { s, L, ox, wy } = this;
     for (let i = 0; i < windows.length; i++) {
       const [x, y, c] = windows[i];
-      // Somebody flicks a switch now and then.
-      if (hash(i, Math.floor(t / (9 + hash(i, 5) * 40))) > 0.6) ink.dot(x, y, c);
-    }
-    const cx = ox + 13;
-    const cy = wy - 14;
-    const spin = t * 0.09;
-    for (let k = 0; k < 14; k++) {
-      const a = spin + (k / 14) * 6.283;
-      const x = cx + Math.cos(a) * 10;
-      const y = cy + Math.sin(a) * 10;
-      if (L.lamps > 0.15) {
-        const c = ["#ffffff", "#7fd4ff", "#c59bff"][(k + Math.floor(t * 0.7)) % 3];
-        ink.dot(x, y, c, 0.5 + L.lamps * 0.5);
-        ink.dot(cx + Math.cos(a) * 6, cy + Math.sin(a) * 6, c, L.lamps * 0.6);
-      } else ink.rect(x, y, 1, 2, this.tint(k & 1 ? "#5f7482" : "#ffffff"));
-    }
-    if (L.lamps > 0.1) {
-      const on = 0.35 + 0.65 * Math.max(0, Math.sin(t * 2.1));
-      for (const [x, h] of [[148, 23], [154, 25], [161, 22]]) ink.dot(ox + x, wy - h, "#ff3b3b", on);
-      ink.dot(ox + 77, wy - 59, "#ff3b3b", 1.35 - on);
-      ink.dot(ox + 109, wy - 51, "#ff3b3b", on);
-      // The Sky Deck's edge.
-      for (let i = 0; i < 23; i += 2) ink.dot(ox + 25 + i, wy - 22, "#ffd58a", L.lamps * (0.7 + 0.3 * Math.sin(t * 1.4 + i)));
-      this.bridgeLights(ink, t);
-    }
-  }
-
-  /** The bridge glows blue and gold, Brisbane's colours; red and green in December. */
-  bridgeLights(ink, t) {
-    const { s, L, ox, wy } = this;
-    const pair = s.month === 12 ? ["#ff3d4d", "#2fe07a"] : ["#3f8cff", "#ffc93c"];
-    const deck = wy - BRIDGE.deck;
-    for (let x = BRIDGE.left; x <= BRIDGE.right; x++) {
-      const c = pair[Math.floor((x + t * 5) / 13) & 1];
-      const a = chord(x);
-      const pulse = 0.72 + 0.28 * Math.sin(x * 0.35 - t * 2.2);
-      ink.dot(ox + x, deck - a, c, L.lamps * pulse);
-      if ((x - BRIDGE.left) % 6 === 2) for (let j = 2; j < a; j += 2) ink.dot(ox + x, deck - j, c, L.lamps * 0.5);
-      if (x % 2 === 0) {
-        const y = wy + 2 + (BRIDGE.deck + a) / 1.7 + (hash(x, Math.floor(t * 3)) > 0.6 ? 1 : 0);
-        ink.rect(ox + x + Math.sin(t * 1.6 + y) * 1.3, y, 2, 1, c, L.lamps * 0.5);
-        if (hash(x, Math.floor(t * 2)) > 0.5) ink.rect(ox + x, y + 3 + (x % 4), 1, 1, c, L.lamps * 0.3);
+      if (hash(i, Math.floor(t / (11 + hash(i, 5) * 38))) > 0.55) {
+        pass.rect(x - 0.4, y - 0.4, 0.9, 1.0, c, L.lamps * 0.8);
       }
     }
-  }
 
-  traffic(ink, t) {
-    const { s, L, ox, wy } = this;
-    const h = s.min / 60;
-    const peak = Math.exp(-(((h - 8) / 1.3) ** 2)) + Math.exp(-(((h - 17) / 1.6) ** 2));
-    const n = Math.round(3 + 11 * peak + (h > 6 && h < 22 ? 6 : 0));
-    const x0 = Math.max(0, ox + BRIDGE.left - 34);
-    const span = s.W - x0 + 12;
-    const y = wy - BRIDGE.deck - 1;
-    const paint = ["#e8edf0", "#d9423c", "#2f6fc2", "#f0c23a", "#30343b", "#b9c2c8"];
-    for (let i = 0; i < n; i++) {
-      const right = i & 1;
-      const v = (5 + hash(i, 41) * 4) * (peak > 0.6 ? 0.55 : 1);
-      const u = (hash(i, 42) * span + t * v) % span;
-      const x = right ? x0 - 6 + u : x0 + span - 6 - u;
-      if (x < x0) continue;
-      if (L.lamps > 0.3) {
-        ink.dot(x, y, right ? "#ff4b3e" : "#fff7d6");
-        ink.dot(x + 2, y, right ? "#fff7d6" : "#ff4b3e");
-        ink.dot(right ? x + 3 : x - 1, y, "#fff2b8", 0.4);
-      } else ink.rect(x, y, i % 7 === 3 ? 5 : 2, 1, this.tint(paint[i % paint.length]));
+    // Rotating Wheel of Brisbane lights.
+    const cx = ox + 22;
+    const cy = wy - 21;
+    const spin = t * 0.1;
+    for (let k = 0; k < 14; k++) {
+      const a = spin + (k / 14) * Math.PI * 2;
+      const x = cx + Math.cos(a) * 15.5;
+      const y = cy + Math.sin(a) * 15.5;
+      if (L.lamps > 0.18) {
+        const c = ["#ffffff", "#78d4ff", "#c79bff"][(k + Math.floor(t * 0.75)) % 3];
+        pass.circle(x, y, 1.15, c, 0.45 + L.lamps * 0.5);
+        pass.circle(cx + Math.cos(a) * 10, cy + Math.sin(a) * 10, 0.75, c, L.lamps * 0.45);
+      } else {
+        pass.circle(x, y, 0.85, this.tint(k & 1 ? "#637988" : "#f6f8fa"), 0.9);
+      }
     }
-  }
 
-  water(ink, t) {
-    const { s, L, wy } = this;
-    const chop = 1 + s.wind / 22;
-    for (const g of this.glints) {
-      const u = Math.sin(t * 0.9 * chop + g.p);
-      if (u < -0.15) continue;
-      ink.rect(g.x + Math.sin(t * 0.5 + g.p * 3) * 2.4, g.y, g.w + (u > 0.7 ? 1 : 0), 1, g.c, u > 0.3 ? 1 : 0.5);
-    }
-    // The sun's or the moon's road on the water.
-    const sunny = s.alt > -3;
-    const x0 = sunny ? s.sunX : s.moonX;
-    const power = (1 - L.gloom) * (sunny ? clamp(1.1 - s.alt / 55, 0.3, 1) : s.moonAlt > 0 ? s.moon.illum * 0.8 : 0);
-    if (power > 0.06) {
-      const c = sunny ? css(mix(hex("#fff6cf"), hex("#ffb765"), clamp(1 - s.alt / 11))) : "#dfe6ff";
-      for (let d = 2; d < s.H - wy; d++) {
-        for (let k = 0; k < 2; k++) {
-          const r = hash(d * 5 + k, Math.floor(t * 2.6 + hash(d, k) * 9));
-          const w = 1 + Math.floor(r * (3 + d * 0.2));
-          if (r > 0.3) ink.rect(x0 - w / 2 + (hash(d, Math.floor(t * 1.7) + k) - 0.5) * (5 + d * 0.42), wy + d, w, 1, c, power * (0.35 + 0.6 * r));
+    if (L.lamps > 0.1) {
+      const pulse = 0.28 + 0.72 * Math.max(0, Math.sin(t * 2.1));
+      // Aviation beacons: exact tops of Mt Coot-tha masts, Skytower, Riparian Plaza.
+      for (const [bx, bh] of [[226, 37], [235, 40], [244, 36]]) {
+        pass.circle(ox + bx, wy - bh, 0.85, "#ff4040", pulse * L.lamps * 0.9);
+      }
+      pass.circle(ox + 114, wy - 63, 1.05, "#ff4040", (1.25 - pulse) * L.lamps);
+      pass.circle(ox + 157.5, wy - 54.5, 0.95, "#ff4040", pulse * L.lamps);
+
+      // Sky Deck edge glow.
+      for (let i = 0; i < 31; i += 3.5) {
+        pass.circle(ox + 40 + i, wy - 22.4, 0.7, "#ffd88a", L.lamps * (0.65 + 0.35 * Math.sin(t * 1.4 + i)));
+      }
+
+      // Story Bridge animated LEDs + shimmering water reflections.
+      const pair = s.month === 12 ? ["#ff4558", "#30e380"] : ["#4592ff", "#ffd248"];
+      const deck = wy - BRIDGE.deck;
+      for (let x = BRIDGE.left; x <= BRIDGE.right; x += 5) {
+        const c = pair[Math.floor((x + t * 7) / 18) & 1];
+        const a = chord(x);
+        const shimmer = 0.58 + 0.42 * Math.sin(x * 0.24 - t * 2.1);
+        pass.circle(ox + x, deck - a, 1.15, c, L.lamps * shimmer);
+        if ((x - BRIDGE.left) % 10 === 0) {
+          pass.line(ox + x, deck - a + 1, ox + x, deck - 1, 0.65, c, L.lamps * 0.25);
+        }
+        const ry = wy + 3 + (BRIDGE.deck + a) * 0.78;
+        if (ry < s.H - 2) {
+          pass.ellipse(ox + x + Math.sin(t * 1.5 + ry * 0.25) * 1.8, ry, 2.8, 0.7, c, L.lamps * shimmer * 0.36);
         }
       }
     }
   }
 
-  put(ink, name, x, y, flip) {
-    const rows = SPRITES[name];
-    const w = rows[0].length;
-    rows.forEach((row, j) => {
-      let i = 0;
-      while (i < w) {
-        const ch = row[flip ? w - 1 - i : i];
-        let n = 1;
-        while (i + n < w && row[flip ? w - 1 - i - n : i + n] === ch) n++;
-        if (ch !== ".") ink.rect(x + i, y + j, n, 1, this.sprite[ch]);
-        i += n;
+  traffic(pass, t) {
+    const { s, L, ox, wy } = this;
+    const h = s.min / 60;
+    const peak = Math.exp(-(((h - 8) / 1.4) ** 2)) + Math.exp(-(((h - 17) / 1.7) ** 2));
+    const n = Math.round(4 + 12 * peak + (h > 6 && h < 22 ? 6 : 0));
+    const x0 = Math.max(0, ox + BRIDGE.left - 50);
+    const span = s.W - x0 + 18;
+    const y = wy - BRIDGE.deck - 0.9;
+    const paint = ["#eef2f4", "#d9453f", "#3070c4", "#f0c23a", "#30353d", "#bcc5cc"];
+    for (let i = 0; i < n; i++) {
+      const right = i & 1;
+      const v = (8 + hash(i, 41) * 6) * (peak > 0.6 ? 0.58 : 1);
+      const u = (hash(i, 42) * span + t * v) % span;
+      const x = right ? x0 - 8 + u : x0 + span - 8 - u;
+      if (x < x0) continue;
+      if (L.lamps > 0.3) {
+        pass.ellipse(x + (right ? 3.5 : -0.5), y, 2.6, 0.8, "#fff4c6", 0.32 * L.lamps);
+        pass.circle(x, y, 0.75, right ? "#ff4e42" : "#fff7d8", 0.95);
+        pass.circle(x + 2.6, y, 0.75, right ? "#fff7d8" : "#ff4e42", 0.95);
+      } else {
+        pass.rect(x, y - 0.5, i % 7 === 3 ? 6.5 : 3.2, 1.3, this.tint(paint[i % paint.length]), 0.9);
       }
-    });
+    }
   }
 
-  boats(ink, t) {
+  water(pass, t) {
+    const { s, L, wy } = this;
+    const chop = 1 + s.wind / 24;
+    for (const g of this.glints) {
+      const u = Math.sin(t * 0.95 * chop + g.p);
+      if (u < -0.1) continue;
+      const x = g.x + Math.sin(t * 0.55 + g.p * 2.5) * 3.5;
+      pass.ellipse(x, g.y, g.w * (0.45 + 0.15 * u), g.h * 0.5, g.c, clamp((u + 0.15) * 0.22));
+    }
+
+    // Sun or moon glitter column: delicate, organically staggered river shimmer streaks.
+    const sunny = s.alt > -3;
+    const x0 = sunny ? s.sunX : s.moonX;
+    const power = (1 - L.gloom) * (sunny ? clamp(1.05 - s.alt / 56, 0.24, 0.95) : s.moonAlt > 0 ? s.moon.illum * 0.78 : 0);
+    if (power > 0.06) {
+      const c = sunny ? css(mixOklab(hex("#fff8dc"), hex("#ffbc6b"), clamp(1 - s.alt / 12))) : "#dce6ff";
+      const waterH = s.H - wy;
+      for (let d = 2.5; d < waterH - 2; d += 2.1) {
+        const f = d / waterH;
+        for (let k = 0; k < 2; k++) {
+          const r = hash(Math.round(d * 7) + k * 19, Math.floor(t * 1.4 + k * 3));
+          if (r < 0.34) continue;
+          const jitter = (hash(Math.round(d * 11) + k, Math.floor(t * 1.1)) - 0.5) * (6 + d * 0.42);
+          const w = (3 + r * (5 + d * 0.38)) * (k === 0 ? 1 : 0.65);
+          pass.ellipse(x0 + jitter, wy + d, w * 0.5, 0.38 + f * 0.28, c, power * (0.09 + 0.14 * r) * (1 - f * 0.35));
+        }
+      }
+    }
+  }
+
+  boats(pass, t) {
     const { s, L, wy } = this;
     const h = s.min / 60;
     const rough = s.storm || s.rain > 0.6;
     const lanes = [
-      { y: 1, v: 3.1, gap: 1.35, kind: () => (h > 5.3 || h < 0.3 ? "ferry" : null), dir: 1, from: 0.3 },
-      { y: 8, v: 6.4, gap: 1.7, kind: () => (h > 5.2 || h < 0.4 ? "citycat" : null), dir: -1, from: 0.62 },
-      { y: 17, v: 7.4, gap: 2.6, kind: (k) => {
-        if (h > 17.5 && h < 22.5 && k % 2 === 0) return "queen";
-        if (rough) return "citycat";
-        if (h > 5 && h < 8.5) return "kayak";
-        if (h > 9 && h < 17 && k % 2 === 1) return "sail";
-        return h > 5.2 || h < 0.4 ? "citycat" : null;
-      }, dir: 1, from: 0.12 },
+      { y: 4, v: 4.8, gap: 1.4, kind: () => (h > 5.3 || h < 0.3 ? "ferry" : null), dir: 1, from: 0.28 },
+      { y: 15, v: 9.8, gap: 1.75, kind: () => (h > 5.2 || h < 0.4 ? "citycat" : null), dir: -1, from: 0.6 },
+      {
+        y: 30,
+        v: 11,
+        gap: 2.5,
+        kind: (k) => {
+          if (h > 17.5 && h < 22.5 && k % 2 === 0) return "queen";
+          if (rough) return "citycat";
+          if (h > 5 && h < 8.5) return "kayak";
+          if (h > 9 && h < 17 && k % 2 === 1) return "sail";
+          return h > 5.2 || h < 0.4 ? "citycat" : null;
+        },
+        dir: 1,
+        from: 0.14,
+      },
     ];
+
     for (const l of lanes) {
-      if (wy + l.y + 8 > s.H + 3) continue;
-      const span = (s.W + 40) * l.gap;
+      if (wy + l.y + 8 > s.H) continue;
+      const span = (s.W + 64) * l.gap;
       const at = l.from * span + t * l.v;
       const k = Math.floor(at / span);
       const kind = l.kind(k);
       if (!kind) continue;
-      const w = SPRITES[kind][0].length;
-      const slow = kind === "kayak" || kind === "sail" ? 0.45 : kind === "queen" ? 0.6 : 1;
+      const slow = kind === "kayak" || kind === "sail" ? 0.48 : kind === "queen" ? 0.62 : 1;
+      const w = kind === "queen" ? 26 : kind === "citycat" ? 21 : kind === "ferry" ? 13 : kind === "sail" ? 9 : 8;
       const u = ((at % span) * slow) % span;
-      const x = l.dir > 0 ? u - w - 4 : s.W + 4 - u;
-      if (x > s.W || x < -w - 46) continue;
-      const y = wy + l.y + (Math.sin(t * 1.3 + l.y) > 0.75 ? 1 : 0);
-      const base = y + SPRITES[kind].length;
+      const x = l.dir > 0 ? u - w - 6 : s.W + 6 - u;
+      if (x > s.W + 4 || x < -w - 50) continue;
+      const y = wy + l.y + Math.sin(t * 1.4 + l.y) * 0.5;
       const stern = l.dir > 0 ? x : x + w;
-      const wake = slow === 1 ? 34 : 9;
-      for (let i = 0; i < wake; i++) {
-        const X = stern - l.dir * i;
-        const a = (1 - i / wake) * 0.8;
-        if (hash(i, Math.floor(t * 5)) > 0.32) ink.dot(X, base - 1 + Math.round(i * 0.09), this.foam, a);
-        if (i > 4 && hash(i + 50, Math.floor(t * 4)) > 0.55) ink.dot(X, base - 1 - Math.round(i * 0.05), this.foam, a * 0.6);
+
+      // Tapered V-wake ripples.
+      const wakeLen = slow === 1 ? 42 : 14;
+      pass.line(stern, y + 0.5, stern - l.dir * wakeLen, y - 2.2, 0.7, this.foam, 0.24);
+      pass.line(stern, y + 1.0, stern - l.dir * wakeLen, y + 3.4, 0.85, this.foam, 0.34);
+
+      // Reflection beneath hull.
+      pass.ellipse(x + w * 0.5, y + 2.6, w * 0.48, 1.4, L.lamps > 0.3 ? "#ffd88a" : css(L.stops[0]), L.lamps > 0.3 ? 0.26 : 0.24);
+
+      const white = this.tint("#f4f7f9");
+      const blue = this.tint("#1f6fd0");
+      const yellow = this.tint("#ffd23f");
+      const red = this.tint("#c23a35");
+      const winCol = L.lamps > 0.25 ? "#ffe9a8" : this.tint("#467594");
+
+      if (kind === "citycat") {
+        pass.poly(
+          l.dir > 0
+            ? [[x, y], [x + w - 2, y], [x + w, y - 2.4], [x + 1, y - 2.4]]
+            : [[x + 2, y], [x + w, y], [x + w - 1, y - 2.4], [x, y - 2.4]],
+          white,
+        );
+        pass.rect(x + 1, y - 2.0, w - 2, 0.9, yellow, 0.95);
+        pass.rect(x + 2, y - 4.0, w - 4, 1.9, blue, 0.95);
+        pass.rect(x + 3.5, y - 5.4, w - 7, 1.5, white, 0.95);
+        for (let i = 3.5; i < w - 3.5; i += 2.6) pass.rect(x + i, y - 3.6, 1.6, 0.9, winCol, 0.9);
+      } else if (kind === "ferry") {
+        pass.rect(x, y - 1.6, w, 1.6, red);
+        pass.rect(x + 1, y - 3.4, w - 2, 1.8, white);
+        pass.rect(x + 2, y - 4.4, w - 4, 1.0, red);
+        for (let i = 2; i < w - 2.5; i += 2.2) pass.rect(x + i, y - 3.0, 1.2, 0.9, winCol, 0.9);
+      } else if (kind === "queen") {
+        pass.rect(x, y - 2.0, w, 2.0, white);
+        pass.rect(x + 2, y - 4.8, w - 4, 2.8, white);
+        pass.rect(x + 4, y - 6.8, w - 8, 2.0, red);
+        pass.circle(l.dir > 0 ? x - 0.5 : x + w + 0.5, y - 1.8, 2.2, red, 0.95);
+        for (let i = 3; i < w - 4; i += 2.6) pass.rect(x + i, y - 4.2, 1.5, 1.0, winCol, 0.95);
+      } else if (kind === "sail") {
+        pass.poly([[x, y], [x + w, y], [x + w - 1.5, y + 1.2], [x + 1.5, y + 1.2]], blue);
+        pass.poly([[x + w * 0.45, y - 0.8], [x + w * 0.45, y - 10.5], [x + w * 0.92, y - 0.8]], white, 0.95);
+      } else {
+        pass.ellipse(x + w * 0.5, y - 0.3, w * 0.55, 0.9, yellow);
+        pass.circle(x + w * 0.45, y - 1.6, 0.95, this.tint("#ff8f3a"));
       }
-      // Its shadow, or after dark its lights, on the water beneath.
-      for (let i = 1; i < w - 1; i += 1) {
-        const r = hash(i, Math.floor(t * 3));
-        if (r > 0.35) ink.dot(x + i, base + (r > 0.7 ? 1 : 0), L.lamps > 0.3 ? "#ffd98a" : css(L.stops[0].map((v) => v * 0.45)), L.lamps > 0.3 ? 0.55 : 0.4);
-      }
-      this.put(ink, kind, x, y, l.dir < 0);
-      if (kind === "kayak") {
-        const p = Math.floor(t * 2.5) & 1;
-        for (const o of [3, 7]) ink.rect(x + o - (p ? 3 : -1), y + (p ? 2 : 1), 3, 1, this.sprite.W);
-      }
-      if (slow === 1) ink.rect(l.dir > 0 ? x + w - 1 : x - 1, base - 1, 2, 1, this.foam);
     }
   }
 
-  bank(ink, t) {
+  bankLife(pass, t) {
     const { s } = this;
-    const x = s.W - 46;
-    const y = s.H - 14;
-    if (s.alt > -7) {
-      // The bin chicken. It pecks, it looks up, it judges you.
-      const k = Math.floor(t / 6);
-      const u = t % 6;
-      const pecking = hash(k, 11) > 0.35 && u < 3 && (Math.floor(u * 2.5) & 1) === 0;
-      this.put(ink, pecking ? "ibisPeck" : "ibis", x + Math.round(hash(k >> 2, 12) * 9), y, hash(k >> 1, 13) > 0.6);
-    } else {
-      const shut = t % 4.3 < 0.2;
-      this.sprite.e = shut ? this.sprite.s : "#fff6b0";
-      this.put(ink, "possum", x + Math.round(hash(Math.floor(t / 14), 14) * 10), y + 3, false);
-    }
-    // Blossom (or leaves) coming off the tree, faster when it blows.
-    const n = 3 + Math.round(s.wind / 7);
+    // Wind-driven falling petals from the overhanging Kangaroo Point tree.
+    const n = 4 + Math.round(s.wind / 7);
+    const dir = Math.sin((s.windDir * Math.PI) / 180) >= 0 ? 0.3 : -1;
     for (let i = 0; i < n; i++) {
-      const life = 7 + hash(i, 15) * 5;
+      const life = 7.5 + hash(i, 15) * 5;
       const u = ((t + hash(i, 16) * 40) % life) / life;
-      const dir = Math.sin((s.windDir * Math.PI) / 180) >= 0 ? 0.35 : -1;
-      ink.dot(s.W - 24 + hash(i, 17) * 22 + dir * u * (8 + s.wind * 0.9) + Math.sin(u * 14 + i) * 1.6, s.H - 25 + u * 24, this.petal);
+      const x = s.W - 34 + hash(i, 17) * 32 + dir * u * (14 + s.wind * 1.1) + Math.sin(u * 14 + i) * 2.5;
+      const y = s.H - 36 + u * 35;
+      pass.ellipse(x, y, 1.1, 0.7, this.petal, 0.88 * (1 - u * 0.45));
     }
   }
 
-  mist(ink, t) {
+  mist(pass, t) {
     const { s, L, wy } = this;
-    const c = css(mix(L.stops[4], [235, 238, 242], 0.35 * L.day));
-    for (let i = 0; i < 26; i++) {
-      const w = 26 + Math.floor(hash(i, 91) * 60);
-      const span = s.W + 100;
-      const x = ((hash(i, 92) * span + t * (0.6 + hash(i, 93) * 1.4)) % span) - 90;
-      const y = wy + 9 - hash(i, 94) ** 1.6 * 42;
-      // Tapered, with ragged ends, so a bank reads as mist and not a bar.
-      for (let j = 0; j < 4; j++) {
-        const cut = Math.abs(j - 1.5) * w * 0.17 + hash(i, j) * 7;
-        ink.rect(x + cut, y + j, Math.round(w - cut * 2), 1, c, s.fog * 0.3);
-      }
+    const c = css(mixOklab(L.stops[4], hex("#edf2f5"), 0.42 * L.day + 0.1));
+    for (let i = 0; i < 8; i++) {
+      const w = 68 + hash(i, 91) * 86;
+      const span = s.W + 140;
+      const x = ((hash(i, 92) * span + t * (1.2 + hash(i, 93) * 1.8)) % span) - 90;
+      const y = wy + 6 - hash(i, 94) ** 1.4 * 26;
+      pass.ellipse(x + w * 0.5, y, w * 0.5, 4.5 + hash(i, 95) * 4.5, c, s.fog * 0.18);
     }
   }
 
-  rainfall(ink, t) {
+  rainfall(pass, t) {
     const { s, L } = this;
-    const n = Math.round((22 + s.rain * 130) * (s.W / 208));
+    const n = Math.round((26 + s.rain * 105) * (s.W / 312));
     const dir = Math.sin((s.windDir * Math.PI) / 180) >= 0 ? 1 : -1;
-    const slant = clamp(s.wind / 50, 0, 0.8) * dir;
-    const c = css(mix(L.stops[4], [225, 238, 255], 0.55).map((v) => v * (0.55 + 0.45 * L.day)));
-    const len = 2 + Math.round(s.rain * 2.5);
+    const slant = clamp(s.wind / 48, 0, 0.75) * dir;
+    const c = css(mixOklab(L.stops[4], hex("#e0eeff"), 0.6).map((v) => v * (0.58 + 0.42 * L.day)));
     for (let i = 0; i < n; i++) {
       const near = hash(i, 23);
-      const v = 58 + near * 50;
-      const fall = s.H + 14;
+      const len = 5 + near * 7 + s.rain * 5;
+      const v = 100 + near * 85;
+      const fall = s.H + 22;
       const run = hash(i, 22) * fall + t * v;
-      const y = (run % fall) - 8;
-      const x = (((hash(i, 21) * 977 + Math.floor(run / fall) * 61 + y * slant) % s.W) + s.W) % s.W;
-      const half = Math.max(1, Math.round((len + near) / 2));
-      ink.rect(x, y, 1, half, c, 0.32 + near * 0.35);
-      ink.rect(x + slant * half, y + half, 1, half, c, 0.32 + near * 0.35);
+      const y = (run % fall) - 12;
+      const x = (((hash(i, 21) * 1123 + Math.floor(run / fall) * 73 + y * slant) % s.W) + s.W) % s.W;
+      pass.line(x, y, x + slant * len, y + len, 0.4 + near * 0.35, c, 0.14 + near * 0.2);
     }
-    for (let i = 0; i < n / 3; i++) {
-      const k = Math.floor(t * 6 + hash(i, 24) * 9);
-      ink.rect(hash(i, k) * s.W, this.wy + 2 + hash(k, i + 7) * (s.H - this.wy), 2, 1, c, 0.45);
+    // Delicate expanding splash rings on the river.
+    const splashes = Math.round(n / 6);
+    for (let i = 0; i < splashes; i++) {
+      const phase = ((t * 1.9 + hash(i, 24) * 5) % 1);
+      const sx = hash(i, Math.floor(t * 1.9 + hash(i, 24) * 5) + 17) * s.W;
+      const sy = this.wy + 3 + hash(i + 50, Math.floor(t * 1.9 + hash(i, 24) * 5)) * (s.H - this.wy - 5);
+      pass.strokeEllipse(sx, sy, 1.2 + phase * 4.5, 0.4 + phase * 1.2, 0.6, c, (1 - phase) * 0.34);
     }
   }
 }
