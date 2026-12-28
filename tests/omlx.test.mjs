@@ -147,7 +147,17 @@ test('omlx-bootstrap-config creates defaults and preserves existing keys on re-r
   assert.equal(models.models['Qwen4-35B-A3B-UD-Q6_K_XL'].external_engine, 'splash');
   assert.equal(models.models['Qwen4-35B-A3B-UD-Q6_K_XL'].is_default, true);
   assert.equal('mlx-community--Qwen4-35B-A3B-oQ6e-mtp' in models.models, false);
-  assert.equal(models.models['mlx-community--NemoChonk-Nano-95B-A7B-Preview-oQ4e-mtp'].mtp_enabled, true);
+  const nemochonk = models.models['mlx-community--NemoChonk-Nano-95B-A7B-Preview-oQ4e-mtp'];
+  assert.equal(nemochonk.mtp_enabled, true);
+  assert.equal(nemochonk.max_context_window, 262144);
+  assert.equal(nemochonk.temperature, 1.0);
+  assert.equal(nemochonk.top_p, 1.0);
+  assert.equal(nemochonk.top_k, 0);
+  assert.equal(nemochonk.min_p, 0.005);
+  assert.equal(nemochonk.presence_penalty, 0.0);
+  assert.equal(nemochonk.repetition_penalty, 1.0);
+  assert.equal(nemochonk.thinking_budget_enabled, true);
+  assert.equal(nemochonk.thinking_budget_tokens, 4096);
   assert.equal(models.models['incoai--Qwen4-35B-A3B-DFlash2'].is_hidden, true);
   assert.equal(models.models['incoai--Qwen3.8-Flash-Next-DFlash2'].is_hidden, true);
 
@@ -310,26 +320,43 @@ test('ask-local supports --list, aliases, thinking kwargs, SSE streaming, and --
   assert.equal(requests[0].body.stream, true);
   assert.equal(requests[0].body.messages[0].content, 'Explain this\n\ndef f(): pass');
 
-  // 3. Alias + thinking mode (-t) with --show-thinking.
-  const r2 = await runAsync('python3', [ASK_LOCAL, '--url', baseUrl, '-m', 'nemochonk', '-t', '--show-thinking', 'Solve']);
+  // 3. NemoChonk alias + thinking mode (-t) with --show-thinking and --thinking-budget.
+  const r2 = await runAsync('python3', [ASK_LOCAL, '--url', baseUrl, '-m', 'nemochonk', '-t', '--show-thinking', '--thinking-budget', '1024', 'Solve']);
   assert.equal(r2.status, 0, r2.stderr);
   assert.equal(r2.stdout, 'Hello world\n');
   assert.equal(r2.stderr, 'hmm\n');
   assert.equal(requests[1].body.model, 'mlx-community--NemoChonk-Nano-95B-A7B-Preview-oQ4e-mtp');
   assert.equal(requests[1].body.reasoning_effort, 'high');
-  assert.deepEqual(requests[1].body.chat_template_kwargs, { enable_thinking: true });
-  assert.equal(requests[1].body.temperature, 1.0);
-  assert.equal(requests[1].body.top_p, 0.95);
-  assert.equal(requests[1].body.presence_penalty, 0.0);
+  assert.equal(requests[1].body.thinking_budget, 1024);
+  assert.equal('chat_template_kwargs' in requests[1].body, false);
+  assert.equal('temperature' in requests[1].body, false);
+  assert.equal('top_p' in requests[1].body, false);
+  assert.equal('top_k' in requests[1].body, false);
+  assert.equal('min_p' in requests[1].body, false);
+  assert.equal('presence_penalty' in requests[1].body, false);
+  assert.equal('repetition_penalty' in requests[1].body, false);
+
+  // 3b. NemoChonk default (no -t) maps effort off -> low and omits Qwen sampling & thinking_budget.
+  const r2b = await runAsync('python3', [ASK_LOCAL, '--url', baseUrl, '-m', 'nemochonk', 'Quick']);
+  assert.equal(r2b.status, 0, r2b.stderr);
+  assert.equal(r2b.stdout, 'Hello world\n');
+  assert.equal(requests[2].body.model, 'mlx-community--NemoChonk-Nano-95B-A7B-Preview-oQ4e-mtp');
+  assert.equal(requests[2].body.reasoning_effort, 'low');
+  assert.equal('thinking_budget' in requests[2].body, false);
+  assert.equal('chat_template_kwargs' in requests[2].body, false);
+  assert.equal('temperature' in requests[2].body, false);
+  assert.equal('top_p' in requests[2].body, false);
+  assert.equal('top_k' in requests[2].body, false);
+  assert.equal('presence_penalty' in requests[2].body, false);
 
   // 4. --no-stream with qwen38 alias, explicit --effort xhigh, and --system.
   const r3 = await runAsync('python3', [ASK_LOCAL, '--url', baseUrl, '-m', 'qwen38', '--no-stream', '--effort', 'xhigh', '-s', 'Be brief', 'Hi']);
   assert.equal(r3.status, 0, r3.stderr);
   assert.equal(r3.stdout, 'Full reply\n');
-  assert.equal(requests[2].body.model, 'mlx-community--Qwen3.8-27B-4bit');
-  assert.equal(requests[2].body.stream, false);
-  assert.equal(requests[2].body.reasoning_effort, 'xhigh');
-  assert.deepEqual(requests[2].body.messages, [
+  assert.equal(requests[3].body.model, 'mlx-community--Qwen3.8-27B-4bit');
+  assert.equal(requests[3].body.stream, false);
+  assert.equal(requests[3].body.reasoning_effort, 'xhigh');
+  assert.deepEqual(requests[3].body.messages, [
     { role: 'system', content: 'Be brief' },
     { role: 'user', content: 'Hi' },
   ]);

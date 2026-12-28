@@ -24,20 +24,38 @@ def resolve_model(name: str) -> str:
     return MODEL_ALIASES.get(name, name)
 
 
+def is_mistral5_model(model: str) -> bool:
+    lowered = model.lower()
+    return "nemochonk" in lowered or "mistral" in lowered
+
+
+MISTRAL5_EFFORT_MAP: dict[str, str] = {
+    "off": "low",
+    "medium": "high",
+    "xhigh": "max",
+}
+
+
 def build_payload(
     messages: list[dict[str, str]],
     model: str,
     effort: str,
     max_tokens: int,
     stream: bool,
+    thinking_budget: int | None = None,
 ) -> dict[str, object]:
     payload: dict[str, object] = {
         "model": model,
         "messages": messages,
         "max_tokens": max_tokens,
         "stream": stream,
-        "reasoning_effort": effort,
     }
+    if thinking_budget is not None:
+        payload["thinking_budget"] = thinking_budget
+    if is_mistral5_model(model):
+        payload["reasoning_effort"] = MISTRAL5_EFFORT_MAP.get(effort, effort)
+        return payload
+    payload["reasoning_effort"] = effort
     if effort == "off":
         payload["chat_template_kwargs"] = {"enable_thinking": False}
         payload.update(
@@ -84,9 +102,15 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
     )
     parser.add_argument(
         "--effort",
-        choices=["off", "low", "high", "xhigh"],
+        choices=["off", "low", "medium", "high", "xhigh", "max"],
         default=None,
         help="Reasoning effort level (default: off, or high with --think).",
+    )
+    parser.add_argument(
+        "--thinking-budget",
+        type=int,
+        default=None,
+        help="Optional thinking token cap (overrides oMLX per-model default).",
     )
     parser.add_argument(
         "--show-thinking",
@@ -184,7 +208,14 @@ def main(argv: list[str] | None = None) -> int:
 
     stream = not args.no_stream
     endpoint = f"{base_url}/v1/chat/completions"
-    payload = build_payload(messages, model, effort, args.max_tokens, stream)
+    payload = build_payload(
+        messages,
+        model,
+        effort,
+        args.max_tokens,
+        stream,
+        thinking_budget=args.thinking_budget,
+    )
     req = urllib.request.Request(
         endpoint,
         data=json.dumps(payload).encode("utf-8"),
@@ -193,7 +224,7 @@ def main(argv: list[str] | None = None) -> int:
     )
 
     try:
-        with urllib.request.urlopen(req, timeout=300) as resp:
+        with urllib.request.urlopen(req, timeout=600) as resp:
             if not stream:
                 body = json.loads(resp.read().decode("utf-8"))
                 choice = body["choices"][0]
@@ -205,6 +236,12 @@ def main(argv: list[str] | None = None) -> int:
                         sys.stderr.write("\n")
                     sys.stderr.flush()
                 content = msg.get("content") or ""
+                if not content:
+                    print(
+                        "ask-local: warning: model emitted no answer "
+                        "(try higher --max-tokens or lower --thinking-budget)",
+                        file=sys.stderr,
+                    )
                 sys.stdout.write(content)
                 if content and not content.endswith("\n"):
                     sys.stdout.write("\n")
@@ -247,6 +284,12 @@ def main(argv: list[str] | None = None) -> int:
             if wrote_reasoning and not wrote_content and last_reasoning_char != "\n":
                 sys.stderr.write("\n")
                 sys.stderr.flush()
+            if not wrote_content:
+                print(
+                    "ask-local: warning: model emitted no answer "
+                    "(try higher --max-tokens or lower --thinking-budget)",
+                    file=sys.stderr,
+                )
             if not wrote_content or last_content_char != "\n":
                 sys.stdout.write("\n")
                 sys.stdout.flush()
