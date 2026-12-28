@@ -5,7 +5,7 @@
 import { View, div, image, PathBuilder, Background } from "gpui-kit";
 import { h_flex, v_flex } from "gpui-base";
 import * as fs from "fs/promises";
-import { appHome, checking, nextCommand, settings, theme, window as appWindow } from "herdr";
+import { appHome, checking, exec, home, nextCommand, settings, theme, window as appWindow } from "herdr";
 import { brisbane, moon, sunTimes } from "./astro.js";
 import { css, drawBank, drawCity, drawSky, lighting } from "./art.js";
 import { Life } from "./life.js";
@@ -70,6 +70,7 @@ export default class Brisbane extends View {
     this.still = null;
     this.old = null;
     this.err = null;
+    this.renderer = "native";
     this.busy = false;
     this.beat = 0;
     this.start = Date.now();
@@ -159,12 +160,61 @@ export default class Brisbane extends View {
     cx.spawn(async (cx) => {
       try {
         const n = `${DIR}/${this.id}-${Date.now()}`;
-        const sky = drawSky(s);
-        await fs.writeFile(`${appHome()}/${n}-sky.png`, png(sky.px, sky.W, sky.H, 1));
-        const { cv, windows } = drawCity(s, sky);
-        await fs.writeFile(`${appHome()}/${n}-city.png`, png(cv.px, cv.W, cv.H, 1));
-        const bank = drawBank(s);
-        await fs.writeFile(`${appHome()}/${n}-bank.png`, png(bank.px, bank.W, bank.H, 1));
+        const outPrefix = `${appHome()}/${n}`;
+        let windows = [];
+        let cv = null;
+        let usedNative = false;
+        const bin = `${home()}/.local/bin/herdr-brisbane-render`;
+        try {
+          const args = [
+            "--w", String(s.W),
+            "--h", String(s.H),
+            "--scale", "2",
+            "--alt", String(s.alt),
+            "--sun-x", String(s.sunX),
+            "--sun-y", String(s.sunY),
+            "--moon-alt", String(s.moonAlt),
+            "--moon-x", String(s.moonX),
+            "--moon-y", String(s.moonY),
+            "--moon-phase", String(s.moon.phase),
+            "--moon-illum", String(s.moon.illum),
+            "--min", String(s.min),
+            "--month", String(s.month),
+            "--cloud", String(s.cloud),
+            "--rain", String(s.rain),
+            "--storm", s.storm ? "1" : "0",
+            "--fog", String(s.fog),
+            "--wind", String(s.wind),
+            "--out-prefix", outPrefix,
+          ];
+          const res = await exec(bin, args, { timeout: 6000 });
+          if (res && res.code === 0) {
+            try {
+              const parsed = JSON.parse(res.stdout || "{}");
+              if (Array.isArray(parsed.windows)) windows = parsed.windows;
+            } catch { /* keep empty windows if stdout metadata failed to parse */ }
+            usedNative = true;
+          } else {
+            console.warn(`j-brisbane: native renderer exited ${res?.code}: ${res?.stderr || ""}`);
+          }
+        } catch (e) {
+          console.warn(`j-brisbane: native renderer unavailable, using JS fallback: ${e}`);
+        }
+
+        if (usedNative) {
+          this.renderer = "native";
+        } else {
+          this.renderer = "js";
+          const sky = drawSky(s);
+          await fs.writeFile(`${outPrefix}-sky.png`, png(sky.px, sky.W, sky.H, 1));
+          const city = drawCity(s, sky);
+          cv = city.cv;
+          windows = city.windows;
+          await fs.writeFile(`${outPrefix}-city.png`, png(cv.px, cv.W, cv.H, 1));
+          const bank = drawBank(s);
+          await fs.writeFile(`${outPrefix}-bank.png`, png(bank.px, bank.W, bank.H, 1));
+        }
+
         const gone = this.old;
         this.old = this.still;
         this.err = null;

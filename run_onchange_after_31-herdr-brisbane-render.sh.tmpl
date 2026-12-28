@@ -1,0 +1,27 @@
+#!/usr/bin/env bash
+# Rebuilds ~/.local/bin/herdr-brisbane-render when render.swift changes:
+#   source={{ include "dot_local/share/herdr-brisbane/render.swift" | sha256sum }}
+set -euo pipefail
+
+if [ "$(uname -s)" != "Darwin" ]; then
+  echo "⏭  herdr-brisbane-render: skipped (macOS only)"
+  exit 0
+fi
+
+if ! command -v swiftc >/dev/null 2>&1; then
+  echo "⏭  herdr-brisbane-render: skipped (swiftc not on PATH)"
+  exit 0
+fi
+
+SRC="$HOME/.local/share/herdr-brisbane/render.swift"
+BIN="$HOME/.local/bin/herdr-brisbane-render"
+
+if [ ! -f "$SRC" ]; then
+  echo "⏭  herdr-brisbane-render: skipped ($SRC missing)"
+  exit 0
+fi
+
+mkdir -p "$HOME/.local/bin"
+swiftc -O "$SRC" -o "$BIN.tmp"
+mv -f "$BIN.tmp" "$BIN"
+echo "✅ herdr-brisbane-render built at $BIN"
