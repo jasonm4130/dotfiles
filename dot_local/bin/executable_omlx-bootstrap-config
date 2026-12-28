@@ -48,6 +48,15 @@ DEFAULT_MODEL_SETTINGS: dict[str, dict[str, Any]] = {
     },
     "mlx-community--NemoChonk-Nano-95B-A7B-Preview-oQ4e-mtp": {
         "mtp_enabled": True,
+        "max_context_window": 262144,
+        "temperature": 1.0,
+        "top_p": 1.0,
+        "top_k": 0,
+        "min_p": 0.005,
+        "presence_penalty": 0.0,
+        "repetition_penalty": 1.0,
+        "thinking_budget_enabled": True,
+        "thinking_budget_tokens": 4096,
     },
     "incoai--Qwen4-35B-A3B-DFlash2": {
         "is_hidden": True,
