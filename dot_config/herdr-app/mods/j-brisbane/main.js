@@ -158,16 +158,13 @@ export default class Brisbane extends View {
     this.busy = true;
     cx.spawn(async (cx) => {
       try {
-        const sc = s.scale ?? 2;
-        const PW = s.W * sc;
-        const PH = s.H * sc;
         const n = `${DIR}/${this.id}-${Date.now()}`;
         const sky = drawSky(s);
-        await fs.writeFile(`${appHome()}/${n}-sky.png`, png(sky.px, PW, PH, 1));
+        await fs.writeFile(`${appHome()}/${n}-sky.png`, png(sky.px, sky.W, sky.H, 1));
         const { cv, windows } = drawCity(s, sky);
-        await fs.writeFile(`${appHome()}/${n}-city.png`, png(cv.px, PW, PH, 1));
+        await fs.writeFile(`${appHome()}/${n}-city.png`, png(cv.px, cv.W, cv.H, 1));
         const bank = drawBank(s);
-        await fs.writeFile(`${appHome()}/${n}-bank.png`, png(bank.px, PW, PH, 1));
+        await fs.writeFile(`${appHome()}/${n}-bank.png`, png(bank.px, bank.W, bank.H, 1));
         const gone = this.old;
         this.old = this.still;
         this.err = null;
@@ -337,8 +334,8 @@ export default class Brisbane extends View {
       .tooltip(this.tip())
       .on_size_change((size, cx) => {
         const zoom = settings().zoom || 1;
-        const w = Math.max(160, Math.min(640, Math.round(size.width / zoom)));
-        const h = Math.max(96, Math.min(260, Math.round(size.height / zoom)));
+        const w = Math.max(160, Math.min(480, Math.round(size.width / zoom)));
+        const h = Math.max(96, Math.min(200, Math.round(size.height / zoom)));
         if (Math.abs(w - this.w) < 2 && Math.abs(h - this.h) < 2) return;
         this.w = w;
         this.h = h;

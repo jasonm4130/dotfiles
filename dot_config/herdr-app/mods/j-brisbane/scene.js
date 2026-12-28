@@ -94,7 +94,7 @@ export function scene(ms, weather, W = 312, H = 168, force = {}) {
   return {
     W,
     H,
-    scale: force.scale ?? 2,
+    scale: force.scale ?? 1.5,
     alt,
     sunX: bodyX(W, sunHa),
     sunY: bodyY(H, alt),
