@@ -437,21 +437,49 @@ export function drawSky(s) {
   }
 
   // Soft volumetric cloudscape in drawSky: cirrus wisps, sunlit cumulus billows,
-  // and dramatic brooding storm thunderheads.
+  // and dramatic brooding storm thunderheads. Sampled on a half-resolution grid
+  // and bilinearly interpolated for ~4x speed and silky-smooth clouds.
   const cirrusVis = clamp(s.cloud * 1.4) * (1 - clamp((s.cloud - 0.88) * 4)) * (s.storm ? 0.15 : 0.72);
   if (cirrusVis > 0.04) {
     const cLight = s.alt < 7 ? mixOklab(L.stops[4], hex("#ffdfb3"), 0.62) : mixOklab(L.stops[4], hex("#ffffff"), 0.82 * L.day + 0.12);
     const cShade = mixOklab(L.stops[2], cLight, 0.36);
     const maxY = Math.round(wy * 0.68);
-    for (let y = 0; y < maxY; y++) {
+    const gw = Math.ceil(PW / sc) + 1;
+    const gh = Math.ceil(maxY / sc) + 1;
+    const gA = new Float32Array(gw * gh);
+    const gT = new Float32Array(gw * gh);
+    for (let gy = 0; gy < gh; gy++) {
+      const y = Math.min(maxY, gy * sc);
       const band = Math.sin(clamp(y / maxY) * Math.PI);
-      for (let x = 0; x < PW; x++) {
+      for (let gx = 0; gx < gw; gx++) {
+        const x = gx * sc;
         const n1 = fbm(x / (92 * sc) + 2.3, y / (12 * sc) + 5.1, 3);
         const wisp = clamp((n1 - 0.54) * 3.5);
+        const idx = gy * gw + gx;
         if (wisp <= 0.015) continue;
         const nUp = fbm(x / (92 * sc) + 2.3, (y - 3 * sc) / (12 * sc) + 5.1, 2);
-        const col = mixOklab(cShade, cLight, clamp(0.45 + (n1 - nUp) * 2.5));
-        cv.blend(x, y, col, wisp * band * cirrusVis * 0.42);
+        gA[idx] = wisp * band * cirrusVis * 0.42;
+        gT[idx] = clamp(0.45 + (n1 - nUp) * 2.5);
+      }
+    }
+    for (let y = 0; y < maxY; y++) {
+      const fy = y / sc;
+      const y0 = Math.floor(fy);
+      const ty = fy - y0;
+      const row0 = y0 * gw;
+      const row1 = (y0 + 1) * gw;
+      for (let x = 0; x < PW; x++) {
+        const fx = x / sc;
+        const x0 = Math.floor(fx);
+        const tx = fx - x0;
+        const a00 = gA[row0 + x0];
+        const a10 = gA[row0 + x0 + 1];
+        const a01 = gA[row1 + x0];
+        const a11 = gA[row1 + x0 + 1];
+        const a = (a00 * (1 - tx) + a10 * tx) * (1 - ty) + (a01 * (1 - tx) + a11 * tx) * ty;
+        if (a <= 0.008) continue;
+        const t = (gT[row0 + x0] * (1 - tx) + gT[row0 + x0 + 1] * tx) * (1 - ty) + (gT[row1 + x0] * (1 - tx) + gT[row1 + x0 + 1] * tx) * ty;
+        cv.blend(x, y, mixOklab(cShade, cLight, t), a);
       }
     }
   }
@@ -472,31 +500,63 @@ export function drawSky(s) {
     const bandBot = Math.round(wy * (s.storm ? 0.78 : 0.66));
     const seedX = s.storm ? 11.4 : 3.7;
     const seedY = s.storm ? 2.1 : 6.4;
-    for (let y = bandTop; y < bandBot; y++) {
+    const gw = Math.ceil(PW / sc) + 1;
+    const gh = Math.ceil((bandBot - bandTop) / sc) + 1;
+    const gA = new Float32Array(gw * gh);
+    const gR = new Float32Array(gw * gh);
+    const gG = new Float32Array(gw * gh);
+    const gB = new Float32Array(gw * gh);
+    for (let gy = 0; gy < gh; gy++) {
+      const y = Math.min(bandBot, bandTop + gy * sc);
       const fy = (y - bandTop) / Math.max(1, bandBot - bandTop);
-      // Soft cumulus banks sit lower on clear days and swallow the upper sky during storms.
       const envelope = s.storm
         ? clamp(1.18 - fy * 0.45) * clamp(fy * 4.5 + 0.35)
         : Math.sin(clamp(fy) * Math.PI) ** 0.75;
       const sunBias = clamp(1 - fy * 1.15);
-      for (let x = 0; x < PW; x++) {
+      for (let gx = 0; gx < gw; gx++) {
+        const x = gx * sc;
         const fx = x / ((s.storm ? 76 : 62) * sc);
         const fyy = y / ((s.storm ? 28 : 22) * sc);
         const d1 = fbm(fx + seedX, fyy + seedY, 4);
         const thresh = s.storm ? 0.36 : 0.61 - heavy * 0.17;
         const density = clamp((d1 - thresh) * (s.storm ? 2.6 : 4.2)) * envelope;
         if (density <= 0.01) continue;
-        // Directional top-left / sun-side sample for soft volumetric lighting.
-        const sdx = (sunX - x) / PW * 0.14;
+        const sdx = ((sunX - x) / PW) * 0.14;
         const dUp = fbm(fx + seedX + sdx, fyy + seedY - 0.18, 3);
         const litAmt = clamp(0.45 + (d1 - dUp) * 3.8 + sunBias * 0.35);
         let col = mixOklab(cBot, cMid, clamp(litAmt * 1.3));
         col = mixOklab(col, cTop, clamp((litAmt - 0.38) * 1.65));
-        // Subtle sunlit silver/peach lining near cloud edges.
         if (!s.storm && s.alt > -5 && density > 0.08 && density < 0.55 && litAmt > 0.55) {
           col = mixOklab(col, isTwilight ? hex("#ffdfa8") : hex("#ffffff"), (0.55 - density) * 0.6);
         }
-        cv.blend(x, y, col, density * alphaScale);
+        const idx = gy * gw + gx;
+        gA[idx] = density * alphaScale;
+        gR[idx] = col[0];
+        gG[idx] = col[1];
+        gB[idx] = col[2];
+      }
+    }
+    for (let y = bandTop; y < bandBot; y++) {
+      const fy = (y - bandTop) / sc;
+      const y0 = Math.floor(fy);
+      const ty = fy - y0;
+      const row0 = y0 * gw;
+      const row1 = (y0 + 1) * gw;
+      for (let x = 0; x < PW; x++) {
+        const fx = x / sc;
+        const x0 = Math.floor(fx);
+        const tx = fx - x0;
+        const a00 = gA[row0 + x0];
+        const a10 = gA[row0 + x0 + 1];
+        const a01 = gA[row1 + x0];
+        const a11 = gA[row1 + x0 + 1];
+        const a = (a00 * (1 - tx) + a10 * tx) * (1 - ty) + (a01 * (1 - tx) + a11 * tx) * ty;
+        if (a <= 0.008) continue;
+        const r = (gR[row0 + x0] * a00 * (1 - tx) + gR[row0 + x0 + 1] * a10 * tx) * (1 - ty) + (gR[row1 + x0] * a01 * (1 - tx) + gR[row1 + x0 + 1] * a11 * tx) * ty;
+        const g = (gG[row0 + x0] * a00 * (1 - tx) + gG[row0 + x0 + 1] * a10 * tx) * (1 - ty) + (gG[row1 + x0] * a01 * (1 - tx) + gG[row1 + x0 + 1] * a11 * tx) * ty;
+        const b = (gB[row0 + x0] * a00 * (1 - tx) + gB[row0 + x0 + 1] * a10 * tx) * (1 - ty) + (gB[row1 + x0] * a01 * (1 - tx) + gB[row1 + x0 + 1] * a11 * tx) * ty;
+        const inv = 1 / a;
+        cv.blend(x, y, [r * inv, g * inv, b * inv], a);
       }
     }
   }

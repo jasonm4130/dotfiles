@@ -29,7 +29,7 @@ export function png(px, w, h, k = 1) {
       for (let j = 0; j < k; j++) raw.set(bytes, (y * k + j) * stride + 1);
     }
   }
-  const body = deflateSync(raw, { level: 1 });
+  const body = deflateSync(raw);
   const out = new Uint8Array(57 + body.length);
   const view = new DataView(out.buffer);
   out.set([137, 80, 78, 71, 13, 10, 26, 10]);
