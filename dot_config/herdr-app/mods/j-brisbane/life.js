@@ -320,20 +320,17 @@ export class Life {
         pass.circle(ox + 40 + i, wy - 22.4, 0.7, "#ffd88a", L.lamps * (0.65 + 0.35 * Math.sin(t * 1.4 + i)));
       }
 
-      // Story Bridge animated LEDs + shimmering water reflections.
+      // Story Bridge animated LED pulse & soft shimmering water reflections.
       const pair = s.month === 12 ? ["#ff4558", "#30e380"] : ["#4592ff", "#ffd248"];
       const deck = wy - BRIDGE.deck;
-      for (let x = BRIDGE.left; x <= BRIDGE.right; x += 5) {
+      for (let x = BRIDGE.left; x <= BRIDGE.right; x += 6) {
         const c = pair[Math.floor((x + t * 7) / 18) & 1];
         const a = chord(x);
-        const shimmer = 0.58 + 0.42 * Math.sin(x * 0.24 - t * 2.1);
-        pass.circle(ox + x, deck - a, 1.15, c, L.lamps * shimmer);
-        if ((x - BRIDGE.left) % 10 === 0) {
-          pass.line(ox + x, deck - a + 1, ox + x, deck - 1, 0.65, c, L.lamps * 0.25);
-        }
+        const shimmer = 0.5 + 0.5 * Math.sin(x * 0.24 - t * 2.1);
+        pass.circle(ox + x, deck - a, 0.9, c, L.lamps * shimmer * 0.52);
         const ry = wy + 3 + (BRIDGE.deck + a) * 0.78;
         if (ry < s.H - 2) {
-          pass.ellipse(ox + x + Math.sin(t * 1.5 + ry * 0.25) * 1.8, ry, 2.8, 0.7, c, L.lamps * shimmer * 0.36);
+          pass.ellipse(ox + x + Math.sin(t * 1.5 + ry * 0.25) * 1.8, ry, 3.0, 0.55, c, L.lamps * shimmer * 0.24);
         }
       }
     }
