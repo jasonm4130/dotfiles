@@ -5,9 +5,9 @@
 import { View, div, image, PathBuilder, Background } from "gpui-kit";
 import { h_flex, v_flex } from "gpui-base";
 import * as fs from "fs/promises";
-import { appHome, checking, nextCommand, settings, window as appWindow } from "herdr";
+import { appHome, checking, nextCommand, settings, theme, window as appWindow } from "herdr";
 import { brisbane, moon, sunTimes } from "./astro.js";
-import { css, lighting } from "./art.js";
+import { css, drawBank, drawCity, drawSky, lighting } from "./art.js";
 import { Life } from "./life.js";
 import { png } from "./png.js";
 import { CLEAR, PREVIEWS, compass, describe, fromOpenMeteo, scene, stillKey } from "./scene.js";
@@ -69,6 +69,7 @@ export default class Brisbane extends View {
     this.tried = 0;
     this.still = null;
     this.old = null;
+    this.err = null;
     this.busy = false;
     this.beat = 0;
     this.start = Date.now();
@@ -157,7 +158,6 @@ export default class Brisbane extends View {
     this.busy = true;
     cx.spawn(async (cx) => {
       try {
-        const { drawSky, drawCity, drawBank } = await import("./art.js");
         const sc = s.scale ?? 2;
         const PW = s.W * sc;
         const PH = s.H * sc;
@@ -170,6 +170,7 @@ export default class Brisbane extends View {
         await fs.writeFile(`${appHome()}/${n}-bank.png`, png(bank.px, PW, PH, 1));
         const gone = this.old;
         this.old = this.still;
+        this.err = null;
         this.still = {
           key,
           sky: `${n}-sky.png`,
@@ -185,6 +186,7 @@ export default class Brisbane extends View {
         cx.notify();
         if (gone) for (const f of [gone.sky, gone.city, gone.bank]) await fs.unlink(`${appHome()}/${f}`).catch(() => {});
       } catch (e) {
+        this.err = String(e);
         console.error(`j-brisbane: ${e}`);
       } finally {
         this.busy = false;
@@ -249,9 +251,9 @@ export default class Brisbane extends View {
         el.child(div().absolute().left(0).top(0).w(s.W).h(48).child(win.paint_path(scrimRect, scrimBg)))
       )
       .child(
-        h_flex().relative().w_full().px(12).pt(8).justify_between().items_center()
+        h_flex().relative().w_full().px(12).pt(7).justify_between().items_center()
           .child(
-            h_flex().gap(8).items_baseline()
+            h_flex().gap(8).items_center()
               .child(div().text_size(24).font_medium().text_color("#fcfcfa").child(tempStr))
               .child(
                 v_flex().gap(1)
@@ -297,12 +299,39 @@ export default class Brisbane extends View {
       report = `${bits.join(" · ")}\n${detail.join(" · ")}`;
     }
     const mode = this.mode === "live" ? "Live · click to preview" : `Preview: ${this.mode} · click for next`;
-    this.tipText = `Brisbane ${hhmm(brisbane(now).min)} · ${report}\nSun ${hhmm(rise)}–${hhmm(set)} · ${m.name} ${Math.round(m.illum * 100)}%\n${mode}`;
+    const errLine = this.err ? `\nRender error: ${this.err}` : "";
+    this.tipText = `Brisbane ${hhmm(brisbane(now).min)} · ${report}\nSun ${hhmm(rise)}–${hhmm(set)} · ${m.name} ${Math.round(m.illum * 100)}%\n${mode}${errLine}`;
     return this.tipText;
+  }
+
+  /** Smooth anti-aliased corner mask so images and paint_path layers clip cleanly to the card radius. */
+  smoothCorners(w, h, r, color) {
+    const win = globalThis.window;
+    if (!win || typeof win.paint_path !== "function") return div();
+    const k = r * KAPPA;
+    const p = PathBuilder.fill();
+    // Top-left
+    p.move_to(0, 0).line_to(r, 0)
+      .cubic_bezier_to(0, r, r - k, 0, 0, r - k)
+      .close();
+    // Top-right
+    p.move_to(w, 0).line_to(w, r)
+      .cubic_bezier_to(w - r, 0, w, r - k, w - r + k, 0)
+      .close();
+    // Bottom-right
+    p.move_to(w, h).line_to(w - r, h)
+      .cubic_bezier_to(w, h - r, w - r + k, h, w, h - r + k)
+      .close();
+    // Bottom-left
+    p.move_to(0, h).line_to(0, h - r)
+      .cubic_bezier_to(r, h, 0, h - r + k, r - k, h)
+      .close();
+    return div().absolute().inset_0().child(win.paint_path(p.build(), color));
   }
 
   render() {
     const s = this.now();
+    const corner = theme().chrome ?? "#221f22";
     const root = div().id("root").relative().size_full().rounded(11).overflow_hidden().cursor_pointer()
       .bg(css(lighting(s).stops[2]))
       .tooltip(this.tip())
@@ -317,7 +346,7 @@ export default class Brisbane extends View {
       })
       .on_click((_e, cx) => this.go(MODES[(MODES.indexOf(this.mode) + 1) % MODES.length], cx));
     const still = this.still;
-    if (!still) return root.child(this.renderHud(s));
+    if (!still) return root.child(this.renderHud(s)).child(this.smoothCorners(s.W, s.H, 11, corner));
 
     if (still.W === s.W && still.H === s.H && (still.key === stillKey(s) || !still.life)) {
       const k = `${s.wind}|${s.windDir}|${s.fireworks}|${s.fog}`;
@@ -339,6 +368,7 @@ export default class Brisbane extends View {
       .when(old !== null, (el) => el.child(this.picture(old, "bank")))
       .child(this.picture(still, "bank"))
       .when(Boolean(moving), (el) => el.child(this.paintLayer(moving.atmos)))
-      .child(this.renderHud(s));
+      .child(this.renderHud(s))
+      .child(this.smoothCorners(s.W, s.H, 11, corner));
   }
 }
