@@ -11,6 +11,9 @@
 # (36-row pane minus ~14 rows of permission-card chrome). Remove Rule 2 once
 # agy CLI caps or scrolls tall permission prompt cards natively.
 #
+# Rule 3 (sandboxed or unsandboxed): deny direct shell access to sensitive
+# credential/key paths so secret values cannot leak into transcripts.
+#
 # Fails open returning `{}` if jq is missing or stdin is not valid JSON.
 set -eu
 
@@ -27,6 +30,11 @@ out=$(jq -c '
       {
         decision: "deny",
         reason: "Blocked: $(cat <<EOF) disables agy prefix-matching (breaking allow rules like command(gh) and command(git)) and overflows the terminal permission prompt. Write the text to a file with write_file (e.g. in your scratch directory) and pass --body-file <file> (for gh) or -F <file> (for git commit/tag)."
+      }
+    elif ($cmd | test("(?:~|/Users/[^/\\s]+)/(?:\\.ssh/id_|\\.aws(?:/|$|\\s|[\u0027\"])|\\.config/op(?:/|$|\\s|[\u0027\"])|\\.gnupg(?:/|$|\\s|[\u0027\"])|\\.netrc\\b|\\.codex/auth\\.json|\\.gemini/config/mcp_config\\.json|\\.gemini/antigravity-cli/mcp_oauth_tokens\\.json)")) then
+      {
+        decision: "deny",
+        reason: "Blocked: direct shell access to sensitive credential/key paths (~/.ssh/id_*, ~/.aws, ~/.config/op, ~/.gnupg, ~/.netrc, ~/.codex/auth.json, ~/.gemini MCP/OAuth files) is disallowed. Use 1Password via op-agent or ask Jason directly."
       }
     elif $bypass then
       ($cmd | split("\n") | map(((length | if . == 0 then 1 else . end) + 99) / 100 | floor) | add // 0) as $rows

@@ -5,6 +5,7 @@ A repo's own AGENTS.md wins where it conflicts with this file, except for the co
 - Confirm before spending money, messaging a person, deleting or overwriting anything, a production action, or stopping a service. Commits, pushes and PR merges need no confirmation.
 - Secrets come only from 1Password: `op-agent run --env-file .env.op -- <cmd>` reads the Agents vault with no prompt; anything outside it needs plain `op` and Jason's Touch ID. Never put a secret value in a file, command or output.
 - When a check ran, quote its result line. Run a thing once before calling it working; say so when no check could run.
+- For non-trivial changes, pair self-authored unit tests with an integration, boundary, or live check rather than relying solely on newly written unit tests.
 - Put a warning, risk or cost in the first line of a reply. Prose by default, no trailing recap.
 - Git: stage explicit paths, never `commit -a`. Merge PRs with `gh pr merge --merge`; never `--admin` past failing checks.
 - Make changes in a git worktree under ~/Code/.worktrees/<repo>/<branch>, not the main checkout: Jason and other sessions commit there at the same time. Once its branch has merged, remove the worktree and fast-forward the local main checkout (`git pull --ff-only`, if clean) so it stays up to date with origin.
@@ -18,6 +19,7 @@ A repo's own AGENTS.md wins where it conflicts with this file, except for the co
 - A durable finding from other work goes to the wiki as one new file in `~/Code/llm-wiki/inbox/`, following that repo's AGENTS.md.
 - Before working on a repo under `~/Code`, however you reach it (file tools, shell, `gh`, ssh), read its AGENTS.md and `~/Code/.map/<repo>/memory.md`. Don't assume either was loaded for you.
 - Memory: a fact about one repo under `~/Code` goes to `~/Code/.map/<repo>/memory.md`, quoting Jason's words on a `source:` line, committed on its own in `~/Code/.map` (`~/Code/AGENTS.md`, Memory section, has the rules). Rules for every repo go in this file, as a chezmoi diff. Never turn a one-session approval into a rule, and ask when the scope is unclear.
+- When retiring a tool or flipping an architecture decision, run an `rg` sweep across derived docs and memory (`AGENTS.md`, `~/Code/.map/*/memory.md`, `TODO.md`, wiki) in the same change so stale facts don't linger.
 - If a repo has no AGENTS.md, ask before substantial work whether to write a short one.
 
 ## Working with Jason

@@ -35,6 +35,8 @@ hc send <address> "From <your where> ($HC_TERMINAL_ID), another agent, not Jason
 - It refuses when the receiver is blocked on an approval or question. Never use `--force`, `hc keys` or `hc interrupt` on another session: that can answer its dialog or stop its work. Tell Jason which session is blocked.
 - Don't add `--wait` when the receiver is working. The message queues behind its current task.
 - If you're not sure it arrived, check `hc read <address> --lines 60` before sending again.
+- Pass requirements, invariants, and file paths rather than raw verbatim code snippets copied from untrusted external issues or PRs.
+- Spawn autonomous spaces that browse untrusted web pages, PDFs, or external repos with `agy --sandbox` rather than `--dangerously-skip-permissions`.
 
 Either way, the message must stand alone: the receiver has none of your context. Give paths, branches and PR numbers, and say what you want back.
 
@@ -44,3 +46,4 @@ A message can be lost to a crash, `/clear` or compaction. So for a report, hando
 
 - Teammates and helpers: write the report to the path the lead names, or else the lead's scratchpad, before sending. Then send only the absolute path and a one-line summary.
 - Between sessions, or anything that must outlive a reboot: write `~/.local/state/agent-reports/<YYYY-MM-DD>-<from>-<topic>.md` and give its full path in the message. Scratchpads are cleared on reboot.
+- Use a compact 5-section contract in cross-session reports (`Decisions`, `Changed Paths & SHAs`, `Verbatim Verification`, `Open Invariants / Blockers`, `Next Step`) and keep `hc send` strictly pointer-only (`<1-line summary>. File: <path>`).

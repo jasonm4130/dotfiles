@@ -122,6 +122,29 @@ test('agy-guard-command fails open returning {} on malformed JSON or empty stdin
   assert.deepEqual(runGuard('{not json'), {});
 });
 
+test('agy-guard-command denies direct shell access to sensitive credential paths', () => {
+  const blocked = [
+    'cat ~/.gemini/config/mcp_config.json',
+    'cat /Users/jasonmatthew/.ssh/id_ed25519',
+    'rg GOCSPX ~/.gemini/antigravity-cli/mcp_oauth_tokens.json',
+  ];
+  for (const cmd of blocked) {
+    for (const BypassSandbox of [true, false]) {
+      const out = runGuard({ toolCall: { name: 'run_command', args: { CommandLine: cmd, BypassSandbox } } });
+      assert.equal(out.decision, 'deny', `expected deny for ${cmd} (BypassSandbox=${BypassSandbox})`);
+      assert.match(out.reason, /sensitive credential/);
+    }
+  }
+  const allowed = [
+    "ssh -o BatchMode=yes root@brok 'df -h'",
+    'op-agent run --env-file .env.op -- env',
+  ];
+  for (const cmd of allowed) {
+    const out = runGuard({ toolCall: { name: 'run_command', args: { CommandLine: cmd, BypassSandbox: true } } });
+    assert.deepEqual(out, {}, `expected allow for ${cmd}`);
+  }
+});
+
 test('dot_zshenv disables EQUALS and NOMATCH when ANTIGRAVITY_AGENT is set', zshOnly, () => {
   const res = spawnSync(
     'zsh',
