@@ -17,11 +17,17 @@ MODEL_ALIASES: dict[str, str] = {
     "qwen4": "Qwen4-35B-A3B-UD-Q6_K_XL",
     "nemochonk": "mlx-community--NemoChonk-Nano-95B-A7B-Preview-oQ4e-mtp",
     "qwen38": "mlx-community--Qwen3.8-27B-4bit",
+    "gemma4": "mlx-community--gemma-4-26b-a4b-it-8bit",
 }
 
 
 def resolve_model(name: str) -> str:
     return MODEL_ALIASES.get(name, name)
+
+
+def is_gemma4_model(model: str) -> bool:
+    lowered = model.lower()
+    return "gemma-4" in lowered or "gemma4" in lowered
 
 
 def is_mistral5_model(model: str) -> bool:
@@ -54,6 +60,19 @@ def build_payload(
         payload["thinking_budget"] = thinking_budget
     if is_mistral5_model(model):
         payload["reasoning_effort"] = MISTRAL5_EFFORT_MAP.get(effort, effort)
+        return payload
+    if is_gemma4_model(model):
+        payload["reasoning_effort"] = "off" if effort == "off" else "on"
+        payload["chat_template_kwargs"] = {"enable_thinking": effort != "off"}
+        payload.update(
+            {
+                "temperature": 1.0,
+                "top_p": 0.95,
+                "top_k": 64,
+                "presence_penalty": 0.0,
+                "repetition_penalty": 1.0,
+            }
+        )
         return payload
     payload["reasoning_effort"] = effort
     if effort == "off":
