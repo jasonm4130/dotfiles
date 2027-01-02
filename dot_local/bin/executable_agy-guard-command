@@ -9,7 +9,9 @@
 # Rule 2 (unsandboxed only — labelled stop-gap for agy CLI v1.6.1): estimate
 # wrapped terminal rows at 100 columns and deny commands exceeding 14 rows
 # (36-row pane minus ~14 rows of permission-card chrome). Remove Rule 2 once
-# agy CLI caps or scrolls tall permission prompt cards natively.
+# agy CLI caps or scrolls tall permission prompt cards natively. It is skipped
+# when agy was started with --dangerously-skip-permissions: no card is drawn,
+# so the denial only costs the agent a retry. Rules 1 and 3 still apply.
 #
 # Rule 3 (sandboxed or unsandboxed): deny direct shell access to sensitive
 # credential/key paths so secret values cannot leak into transcripts.
@@ -20,6 +22,28 @@ set -eu
 command -v jq >/dev/null 2>&1 || {
   printf '{}\n'
   exit 0
+}
+
+# True when the agy process this hook runs under auto-approves every command.
+# ps loses argument boundaries, so a prompt that mentions the flag looks like the
+# flag. Only the flag as the first argument, and named nowhere else, counts; any
+# other command line keeps Rule 2.
+agy_skips_permissions() {
+  flag=dangerously-skip-permissions
+  pid=$PPID
+  while [ "${pid:-0}" -gt 1 ] 2>/dev/null; do
+    args=$(ps -ww -o args= -p "$pid" 2>/dev/null) || return 1
+    exe=${args%% *}
+    if [ "${exe##*/}" = agy ]; then
+      case "$args " in
+        "$exe --$flag "*"$flag"*) return 1 ;;
+        "$exe --$flag "*) return 0 ;;
+        *) return 1 ;;
+      esac
+    fi
+    pid=$(ps -o ppid= -p "$pid" 2>/dev/null | tr -d ' ')
+  done
+  return 1
 }
 
 out=$(jq -c '
@@ -51,8 +75,10 @@ out=$(jq -c '
     end
 ' 2>/dev/null) || out='{}'
 
-if [ -z "$out" ]; then
-  out='{}'
-fi
+case "$out" in
+  '') out='{}' ;;
+  *'which pushes agy permission prompt options off-screen'*)
+    if agy_skips_permissions; then out='{}'; fi ;;
+esac
 
 printf '%s\n' "$out"
