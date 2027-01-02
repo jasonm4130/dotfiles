@@ -8,6 +8,12 @@ yarn   = "latest"
 # mise's installs dir; without it the wrapper runs rustc uncached.
 sccache = "0.21.0"
 
+# Cluster CLIs, called from any directory. Without a pin here their shims exist but
+# fail with "No version is set for shim" outside a repo that sets one. Pinned, not
+# "latest": keep kubectl within one minor version of the cluster.
+kubectl = "1.37.2"
+flux2   = "2.10.2"
+
 # LSP server for Claude Code's pyright-lsp plugin (mise shims it onto PATH).
 # NOTE: typescript-language-server + typescript are deliberately NOT mise-managed:
 # tls must require.resolve typescript as a sibling in the same node_modules tree,
