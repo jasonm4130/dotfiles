@@ -7,7 +7,8 @@
 # never shadows the real binary.
 #
 # It must never break a build: with no usable sccache it runs the compiler
-# directly.
+# directly. That covers a sandbox (agy's, Codex's) that refuses connections to
+# the sccache server: those builds run uncached.
 #
 #   SCCACHE_BASEDIRS  cargo runs rustc from the workspace root, so $PWD is the
 #                     checkout's root; stripping it lets two worktrees of one
@@ -15,6 +16,9 @@
 #   VERBATIM_ENV_DEPS crates that bake env!("CARGO_MANIFEST_DIR") into output
 #                     stay per-checkout, so no binary carries another
 #                     worktree's path.
+#   IGNORE_SERVER_IO_ERROR
+#                     compile locally when the server cannot be reached; without
+#                     it the client fails the build.
 #   ALLOW_INCREMENTAL sccache errors on CARGO_INCREMENTAL=1 without it; with it,
 #                     incremental crates just go uncached.
 
@@ -26,8 +30,18 @@ if [ -z "$real" ]; then
   exec "$@"
 fi
 
+# IGNORE_SERVER_IO_ERROR alone would do, but it prints a warning for every crate.
+# Only "not permitted" counts: "refused" means no server yet, and sccache starts one.
+if [ -z "${SCCACHE_SERVER_UDS:-}" ] && [ "${SCCACHE_IGNORE_SERVER_IO_ERROR-1}" = 1 ]; then
+  probe=$( { : < "/dev/tcp/127.0.0.1/${SCCACHE_SERVER_PORT:-4226}"; } 2>&1 ) || :
+  case "$probe" in
+    *"not permitted"*) exec "$@" ;;
+  esac
+fi
+
 export SCCACHE_BASEDIRS="${SCCACHE_BASEDIRS-$PWD}"
 export SCCACHE_BASEDIRS_VERBATIM_ENV_DEPS="${SCCACHE_BASEDIRS_VERBATIM_ENV_DEPS-CARGO_MANIFEST_DIR,CARGO_MANIFEST_PATH}"
+export SCCACHE_IGNORE_SERVER_IO_ERROR="${SCCACHE_IGNORE_SERVER_IO_ERROR-1}"
 export SCCACHE_ALLOW_INCREMENTAL="${SCCACHE_ALLOW_INCREMENTAL-1}"
 export SCCACHE_CACHE_SIZE="${SCCACHE_CACHE_SIZE-30G}"
 exec "$real" "$@"
