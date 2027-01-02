@@ -1,7 +1,8 @@
-import { test } from 'node:test';
+import { after, test } from 'node:test';
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
-import { readFileSync } from 'node:fs';
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
 import { fileURLToPath } from 'node:url';
 import path from 'node:path';
 
@@ -58,11 +59,22 @@ test('dot_gemini/private_config/hooks.json.tmpl renders valid JSON wiring agy-hc
   assert.ok(guardGroups[0].hooks[0].command.endsWith('/.local/bin/agy-guard-command'));
 });
 
-function runGuard(input) {
+// The guard reads the flags of the agy process it runs under. A stand-in ps says
+// its parent is agy with these arguments, so the result does not depend on
+// whether an agent is running these tests from a real agy.
+const FAKE_BIN = mkdtempSync(path.join(tmpdir(), 'agy-guard-'));
+writeFileSync(path.join(FAKE_BIN, 'ps'), '#!/bin/sh\nprintf "%s\\n" "$FAKE_AGY_ARGS"\n', { mode: 0o755 });
+after(() => rmSync(FAKE_BIN, { recursive: true, force: true }));
+
+function runGuard(input, agyArgs = '') {
   const res = spawnSync('sh', [GUARD_PATH], {
     input: typeof input === 'string' ? input : JSON.stringify(input),
     encoding: 'utf8',
-    env: { PATH: process.env.PATH, HOME: process.env.HOME },
+    env: {
+      PATH: `${FAKE_BIN}:${process.env.PATH}`,
+      HOME: process.env.HOME,
+      FAKE_AGY_ARGS: `/Users/x/.local/bin/agy ${agyArgs}`,
+    },
   });
   assert.equal(res.status, 0, res.stderr || res.error?.message);
   return JSON.parse(res.stdout);
@@ -100,6 +112,67 @@ test('agy-guard-command denies tall unsandboxed commands (many lines or one long
   assert.equal(outWrap.decision, 'deny');
   assert.match(outWrap.reason, /15 terminal rows/);
   assert.match(outWrap.reason, /write_file/);
+});
+
+const TALL = Array.from({ length: 16 }, (_, i) => `echo line-${i}`).join('\n');
+const unsandboxed = (CommandLine) => ({ toolCall: { name: 'run_command', args: { CommandLine, BypassSandbox: true } } });
+
+test('agy-guard-command skips only the height rule when agy runs with --dangerously-skip-permissions', () => {
+  const flag = '--dangerously-skip-permissions';
+  assert.deepEqual(runGuard(unsandboxed(TALL), flag), {});
+  assert.deepEqual(runGuard(unsandboxed(TALL), `${flag} --model x`), {});
+  assert.match(runGuard(unsandboxed(`${TALL}\ncat ~/.netrc`), flag).reason, /sensitive credential/);
+  assert.match(runGuard(unsandboxed(`gh pr create --body "$(cat <<'EOF'\n${TALL}\nEOF\n)"`), flag).reason, /--body-file/);
+});
+
+test('agy-guard-command keeps the height rule when agy may still prompt', () => {
+  for (const args of [
+    '',
+    '--sandbox',
+    '--dangerously-skip-permissions=false',
+    '--dangerously-skip-permissions --dangerously-skip-permissions=false',
+    '--dangerously-skip-permissions -dangerously-skip-permissions=false',
+    '-prompt-interactive --dangerously-skip-permissions',
+    '--prompt-interactive explain --dangerously-skip-permissions please',
+    '-i --dangerously-skip-permissions is what I want explained',
+    'explain --dangerously-skip-permissions please',
+  ]) {
+    assert.equal(runGuard(unsandboxed(TALL), args).decision, 'deny', `expected deny under: agy ${args}`);
+  }
+});
+
+// A process whose command line ps reports as the given title, running the guard
+// two levels down with the real ps. Empty output means ps cannot see the title.
+function runGuardUnder(title) {
+  const body = `
+    process.title = process.env.TITLE;
+    const { execFileSync, spawnSync } = require('node:child_process');
+    let seen = '';
+    try { seen = execFileSync('ps', ['-ww', '-o', 'args=', '-p', String(process.pid)], { encoding: 'utf8' }).trim(); } catch {}
+    if (seen !== process.env.TITLE) process.exit(0);
+    const res = spawnSync('sh', ['-c', 'sh "$GUARD_PATH"; exit $?'], { input: process.env.PAYLOAD, encoding: 'utf8' });
+    process.stdout.write(res.stdout);
+  `;
+  return spawnSync(process.execPath, ['-e', body], {
+    encoding: 'utf8',
+    env: {
+      PATH: process.env.PATH,
+      HOME: process.env.HOME,
+      TITLE: title,
+      GUARD_PATH,
+      PAYLOAD: JSON.stringify(unsandboxed(TALL)),
+    },
+  }).stdout;
+}
+
+test('agy-guard-command reads the flags of a real agy ancestor', (t) => {
+  const plain = runGuardUnder('agy --sandbox');
+  if (!plain) {
+    t.skip('ps cannot show a stand-in agy here');
+    return;
+  }
+  assert.equal(JSON.parse(plain).decision, 'deny');
+  assert.deepEqual(JSON.parse(runGuardUnder('agy --dangerously-skip-permissions')), {});
 });
 
 test('agy-guard-command allows normal unsandboxed commands with --body-file', () => {
